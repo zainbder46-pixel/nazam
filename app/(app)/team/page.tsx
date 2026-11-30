@@ -73,7 +73,7 @@ function Members({ members, roles, manage, canInvite, canRemove, userId, wsId, w
       {canInvite && (
         <section className="card p-5">
           <h3 className="font-semibold mb-1">دعوة موظف</h3>
-          <p className="text-xs text-muted mb-3">اختر دوره من الحين، وتقدر تعدّل صلاحياته بالتفصيل بعد ما يقبل.</p>
+          <p className="text-xs text-muted mb-3">اكتب إيميله واختر دوره، وأرسل له رابط الموقع. أول ما يسجّل بنفس الإيميل يدخل على هالمساحة مباشرة — بدون مساحات خاصة ولا يقدر ينشئ مساحات.</p>
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]"><Mail size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
               <input className="input pr-9" dir="ltr" type="email" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && invite()} /></div>
