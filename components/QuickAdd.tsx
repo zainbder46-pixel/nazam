@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, Flag, Repeat } from "lucide-react";
+import { CalendarDays, Flag, Repeat, UserCheck } from "lucide-react";
+import { Avatar, memberName } from "./TaskItem";
+import { notify } from "@/lib/undo";
+import { permError } from "@/lib/perms";
 import { useApp } from "./AppProvider";
 import { Modal } from "./ui";
 import { supabase } from "@/lib/supabase/client";
@@ -9,7 +12,9 @@ import { AREAS, PRIORITY, RECURRENCE, addDays, areasFor, cn, friendlyDate, parse
 import type { Area, Recurrence } from "@/lib/types";
 
 export function QuickAdd() {
-  const { quickAddOpen, setQuickAddOpen, ws, lists, userId, bumpTasks } = useApp();
+  const { quickAddOpen, setQuickAddOpen, ws, lists, userId, bumpTasks, members, can } = useApp();
+  const [who, setWho] = useState<string[]>([]);
+  const shared = !!ws && !ws.is_personal;
   const [text, setText] = useState("");
   const [listId, setListId] = useState<string>("");
   const [area, setArea] = useState<Area>("life");
@@ -21,7 +26,7 @@ export function QuickAdd() {
 
   const allowed = areasFor(ws?.kind);
   useEffect(() => {
-    if (quickAddOpen) { setText(""); setDue(null); setPriority(0); setRec("none"); setArea(allowed[0]); setTimeout(() => ref.current?.focus(), 30); }
+    if (quickAddOpen) { setText(""); setDue(null); setPriority(0); setRec("none"); setWho([]); setArea(allowed[0]); setTimeout(() => ref.current?.focus(), 30); }
   }, [quickAddOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parsed = parseQuick(text);
@@ -32,10 +37,16 @@ export function QuickAdd() {
   async function save(keepOpen = false) {
     if (!ws || !parsed.title) return;
     setSaving(true);
-    await supabase().from("tasks").insert({
+    const { data, error } = await supabase().from("tasks").insert({
       workspace_id: ws.id, list_id: listId || null, title: parsed.title, due_date: finalDue,
       priority: finalPriority, area: finalArea, recurrence: rec, created_by: userId, position: Date.now(),
-    });
+    }).select("id").single();
+    if (error) { notify(permError(error.message)); setSaving(false); return; }
+    if (data && who.length) {
+      // اللي يسند لغيره يصير هو المتابع تلقائيًا
+      const { error: e2 } = await supabase().rpc("set_task_people", { p_task: data.id, p_assignees: who, p_followers: who.some((u) => u !== userId) ? [userId] : [], p_reason: null });
+      if (e2) notify(permError(e2.message));
+    }
     setSaving(false);
     bumpTasks();
     if (keepOpen) { setText(""); ref.current?.focus(); } else setQuickAddOpen(false);
@@ -60,6 +71,22 @@ export function QuickAdd() {
           ))}
         </div>
 
+        {shared && members.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-3">
+            <span className="text-xs text-muted flex items-center gap-1"><UserCheck size={13} /> المسؤول:</span>
+            {members.filter((m) => m.user_id === userId || can("tasks.assign")).map((m) => {
+              const on = who.includes(m.user_id);
+              return (
+                <button key={m.user_id} onClick={() => setWho(on ? who.filter((x) => x !== m.user_id) : [...who, m.user_id])}
+                  className={cn("chip h-7 pr-0.5 pl-2.5 text-xs border gap-1", on ? "bg-brand/10 border-brand/40 text-brand font-medium" : "border-line text-muted")}>
+                  <Avatar size={20} name={memberName(members, m.user_id)} /> {m.user_id === userId ? "أنا" : memberName(members, m.user_id)}
+                </button>
+              );
+            })}
+            {who.some((u) => u !== userId) && <span className="text-[11px] text-muted">وأنت المتابع · تظهر لهم ولك بس</span>}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-xl border border-line px-2 h-9">
             <CalendarDays size={15} className="text-muted" />
@@ -71,9 +98,9 @@ export function QuickAdd() {
           <div className="flex items-center gap-1 rounded-xl border border-line px-2 h-9">
             <Flag size={15} className="text-muted" />
             {PRIORITY.slice(1).map((p) => (
-              <button key={p.v} onClick={() => setPriority(finalPriority === p.v ? 0 : p.v)} title={p.label}
-                className={cn("h-6 w-6 rounded-md flex items-center justify-center", finalPriority === p.v && "ring-2")} style={{ color: p.color, ["--tw-ring-color" as any]: p.color }}>
-                <Flag size={13} fill={finalPriority === p.v ? p.color : "none"} />
+              <button key={p.v} onClick={() => setPriority(finalPriority === p.v ? 0 : p.v)}
+                className={cn("text-xs px-2 h-6 rounded-md", finalPriority === p.v ? "text-white" : "hover:bg-ink/5")} style={finalPriority === p.v ? { background: p.v === 1 ? "#64748b" : p.color } : { color: p.v === 1 ? undefined : p.color }}>
+                {p.label}
               </button>
             ))}
           </div>

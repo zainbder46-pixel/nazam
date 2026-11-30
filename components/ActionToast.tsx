@@ -67,6 +67,10 @@ export function ActionToast() {
       const { label } = (e as CustomEvent).detail as { label: string };
       show({ key: Date.now(), label: `تم التراجع: ${label}`, praise: "", undone: true }, 2500);
     };
+    const onNotice = (e: Event) => {
+      const { label } = (e as CustomEvent).detail as { label: string };
+      show({ key: Date.now(), label, praise: "", undone: true }, 4000);
+    };
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable) return;
@@ -74,10 +78,12 @@ export function ActionToast() {
     };
     window.addEventListener("nz:action", onAction);
     window.addEventListener("nz:undone", onUndone);
+    window.addEventListener("nz:notice", onNotice);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("nz:action", onAction);
       window.removeEventListener("nz:undone", onUndone);
+      window.removeEventListener("nz:notice", onNotice);
       window.removeEventListener("keydown", onKey);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

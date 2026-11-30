@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
-import type { Invite, Member, Profile, TaskList, Workspace } from "@/lib/types";
+import type { Invite, Member, Profile, TaskList, Workspace, WsRole } from "@/lib/types";
+import { computePerm } from "@/lib/perms";
 
 type Ctx = {
   userId: string;
@@ -12,6 +13,10 @@ type Ctx = {
   ws: Workspace | null;
   setWsId: (id: string) => void;
   members: Member[];
+  roles: WsRole[];
+  /** صلاحية مفصّلة في المساحة الحالية */
+  can: (k: string) => boolean;
+  reloadMembers: () => Promise<void>;
   lists: TaskList[];
   invites: Invite[];
   canEdit: boolean;
@@ -39,6 +44,7 @@ export function AppProvider({ userId, email, children }: { userId: string; email
   const [workspaces, setWorkspaces] = useState<Workspace[]>(boot?.workspaces ?? []);
   const [wsId, setWsIdState] = useState<string | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
+  const [roles, setRoles] = useState<WsRole[]>([]);
   const [lists, setLists] = useState<TaskList[]>(() => {
     try { const id = localStorage.getItem("ws"); return id ? JSON.parse(localStorage.getItem(`nz:lists:${id}`) || "[]") : []; } catch { return []; }
   });
@@ -79,7 +85,11 @@ export function AppProvider({ userId, email, children }: { userId: string; email
 
   const loadMembers = useCallback(async () => {
     if (!wsId) return;
-    const { data: m } = await sb.from("workspace_members").select("*").eq("workspace_id", wsId);
+    const [{ data: m }, { data: r }] = await Promise.all([
+      sb.from("workspace_members").select("*").eq("workspace_id", wsId),
+      sb.from("workspace_roles").select("*").eq("workspace_id", wsId).order("position"),
+    ]);
+    setRoles((r as WsRole[]) ?? []);
     const ids = (m ?? []).map((x: Member) => x.user_id);
     const { data: p } = ids.length ? await sb.from("profiles").select("*").in("id", ids) : { data: [] as Profile[] };
     setMembers((m ?? []).map((x: Member) => ({ ...x, profile: (p ?? []).find((pp: Profile) => pp.id === x.user_id) })));
@@ -125,8 +135,14 @@ export function AppProvider({ userId, email, children }: { userId: string; email
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const me = members.find((m) => m.user_id === userId);
+  const myRole = roles.find((r) => r.id === me?.role_id);
+  const can = useCallback((k: string) => computePerm(k, {
+    personal: !!ws?.is_personal, role: me?.role ?? ws?.role, override: me?.perms, rolePerms: myRole?.perms ?? null,
+  }), [ws?.is_personal, ws?.role, me?.role, me?.perms, myRole?.perms]);
+
   const value: Ctx = {
-    userId, email, profile, workspaces, ws, setWsId: setWsIdState, members, lists, invites,
+    userId, email, profile, workspaces, ws, setWsId: setWsIdState, members, roles, can, reloadMembers: loadMembers, lists, invites,
     canEdit: ws?.role === "owner" || ws?.role === "editor",
     reloadWorkspaces, reloadLists, reloadInvites, updateProfile,
     quickAddOpen, setQuickAddOpen, tasksVersion, bumpTasks: () => setTasksVersion((v) => v + 1),

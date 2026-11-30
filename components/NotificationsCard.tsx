@@ -13,24 +13,25 @@ const toKey = (s: string) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
-type Prefs = { notify_tasks: boolean; notify_prayers: boolean; notify_shared: boolean };
+type Prefs = { notify_tasks: boolean; notify_prayers: boolean; notify_shared: boolean; notify_email: boolean };
 const LABELS: { k: keyof Prefs; l: string; d: string }[] = [
   { k: "notify_tasks", l: "⏰ تذكير المهام", d: "بوقت المهمة لو حاط لها ساعة" },
   { k: "notify_prayers", l: "🕌 أوقات الصلاة", d: "عند دخول وقت كل صلاة" },
-  { k: "notify_shared", l: "👥 المساحات المشتركة", d: "لما أحد يضيف أو يسند لك أو ينجز مهمة" },
+  { k: "notify_shared", l: "👥 مساحات الفريق", d: "لما أحد يسند لك مهمة، يعلّق، أو تخلص مهمة تتابعها" },
+  { k: "notify_email", l: "✉️ تذكير بالإيميل", d: "إيميل لما تنسند لك مهمة، وملخص كل صباح بالجديدة والمتأخرة" },
 ];
 
 /** تفعيل إشعارات الجوال (Web Push) — على الآيفون لازم يكون الموقع مضاف للشاشة الرئيسية */
 export default function NotificationsCard() {
   const { userId } = useApp();
   const [state, setState] = useState<"loading" | "unsupported" | "needs-install" | "off" | "on" | "denied">("loading");
-  const [prefs, setPrefs] = useState<Prefs>({ notify_tasks: true, notify_prayers: true, notify_shared: true });
+  const [prefs, setPrefs] = useState<Prefs>({ notify_tasks: true, notify_prayers: true, notify_shared: true, notify_email: true });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase().from("profiles").select("notify_tasks,notify_prayers,notify_shared").eq("id", userId).single();
+      const { data } = await supabase().from("profiles").select("notify_tasks,notify_prayers,notify_shared,notify_email").eq("id", userId).single();
       if (data) setPrefs(data as Prefs);
       const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone;
       const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -83,7 +84,7 @@ export default function NotificationsCard() {
 
   return (
     <section className="card p-5 mt-4 max-w-xl">
-      <h3 className="font-semibold mb-1 flex items-center gap-2"><Bell size={17} /> إشعارات الجوال</h3>
+      <h3 className="font-semibold mb-1 flex items-center gap-2"><Bell size={17} /> الإشعارات والتذكير</h3>
 
       {state === "needs-install" && (
         <p className="text-sm text-muted leading-7">
