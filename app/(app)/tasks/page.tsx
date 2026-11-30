@@ -23,6 +23,11 @@ export default function TasksPage() {
   const [view, setView] = useState<View>("today");
   const [who, setWho] = useState<string | null>(null);
   useEffect(() => { setView(shared ? "mine" : "today"); setWho(null); }, [ws?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // روابط من لوحة القيادة: /tasks?view=following
+  useEffect(() => {
+    const v = new URLSearchParams(location.search).get("view");
+    if (v && shared) { setView(v as typeof view); history.replaceState(null, "", "/tasks"); }
+  }, [ws?.id, shared]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<"list" | "board">("list");
   const [area, setArea] = useState<Area | "all">("all");
   const [open, setOpen] = useState<Task | null>(null);
