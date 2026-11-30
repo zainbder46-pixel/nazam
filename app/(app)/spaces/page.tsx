@@ -30,7 +30,7 @@ export default function SpacesPage() {
   return (
     <div>
       <PageHeader title="المساحات" subtitle="«حياتي» خاصة فيك، ومساحات العمل منفصلة لكل مشروع أو فريق بصلاحياتها"
-        actions={<button className="btn-primary" onClick={() => setCreate(true)}><Plus size={16} /> مساحة جديدة</button>} />
+        actions={profile?.can_create_spaces ? <button className="btn-primary" onClick={() => setCreate(true)}><Plus size={16} /> مساحة جديدة</button> : undefined} />
 
       {invites.length > 0 && (
         <section className="card p-4 mb-6 border-gold/40 bg-gold/5">
