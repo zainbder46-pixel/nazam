@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Crown, LogOut, Mail, Plus, Trash2, X } from "lucide-react";
+import { Check, LogOut, Plus, Trash2, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Avatar } from "@/components/TaskItem";
 import { useApp } from "@/components/AppProvider";
 import NotificationsCard from "@/components/NotificationsCard";
 import { Modal, PageHeader } from "@/components/ui";
@@ -37,7 +39,7 @@ export default function SpacesPage() {
             {invites.map((i) => (
               <div key={i.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-surface border border-line p-3">
                 <span className="text-2xl">{i.workspace?.icon ?? "📁"}</span>
-                <div className="flex-1"><p className="font-medium">{i.workspace?.name ?? "مساحة"}</p><p className="text-xs text-muted">كـ {ROLES[i.role]}</p></div>
+                <div className="flex-1"><p className="font-medium">{i.workspace?.name ?? "مساحة"}</p><p className="text-xs text-muted">دعوة للانضمام</p></div>
                 <button className="btn-primary h-9" onClick={() => respond(i, true)}><Check size={15} /> قبول</button>
                 <button className="btn-outline h-9" onClick={() => respond(i, false)}>رفض</button>
               </div>
@@ -82,10 +84,7 @@ function SpaceDetail({ w, userId, onSwitch, isCurrent, onChanged, onGone }: {
 }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [sent, setSent] = useState<Invite[]>([]);
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("editor");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const router = useRouter();
   const isOwner = w.role === "owner";
 
   const load = async () => {
@@ -98,20 +97,6 @@ function SpaceDetail({ w, userId, onSwitch, isCurrent, onChanged, onGone }: {
     setSent(inv ?? []);
   };
   useEffect(() => { load(); }, [w.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const invite = async () => {
-    const e = email.trim().toLowerCase();
-    if (!e.includes("@")) return;
-    if (members.some((m) => m.profile?.email?.toLowerCase() === e)) { setMsg("هذا الشخص عضو أصلًا"); return; }
-    const { error } = await supabase().from("workspace_invites").insert({ workspace_id: w.id, email: e, role, invited_by: userId });
-    setMsg(error ? error.message : "تم إرسال الدعوة ✅ أرسل له رابط الموقع ليسجّل بنفس الإيميل ويقبلها");
-    setEmail(""); load();
-  };
-
-  const copyLink = async () => {
-    const text = `انضم لمساحة "${w.name}" في نظام 👇\n${location.origin}/login\nسجّل بنفس الإيميل اللي دعوتك فيه، وبتلقى الدعوة في صفحة المساحات.`;
-    await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000);
-  };
 
   const rename = async (patch: Partial<Workspace>) => { await supabase().from("workspaces").update(patch).eq("id", w.id); onChanged(); };
 
@@ -137,49 +122,13 @@ function SpaceDetail({ w, userId, onSwitch, isCurrent, onChanged, onGone }: {
       {!w.is_personal && (
         <>
           <section className="card p-5">
-            <h3 className="font-semibold mb-3">الأعضاء</h3>
-            <div className="space-y-1">
-              {members.map((m) => (
-                <div key={m.user_id} className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-ink/[.03]">
-                  <span className="h-9 w-9 rounded-full bg-gold/20 text-gold font-bold flex items-center justify-center">{(m.profile?.full_name ?? "?")[0]}</span>
-                  <div className="flex-1 min-w-0"><p className="text-sm font-medium truncate">{m.profile?.full_name}{m.user_id === userId && " (أنت)"}</p><p className="text-[11px] text-muted truncate" dir="ltr">{m.profile?.email}</p></div>
-                  {m.role === "owner" ? <span className="chip bg-gold/15 text-gold"><Crown size={11} /> مالك</span> : isOwner ? (
-                    <>
-                      <select className="input h-8 w-auto text-xs" value={m.role} onChange={async (e) => { await supabase().from("workspace_members").update({ role: e.target.value }).eq("workspace_id", w.id).eq("user_id", m.user_id); load(); }}>
-                        <option value="editor">محرر</option><option value="viewer">مشاهد</option>
-                      </select>
-                      <button className="icon-btn hover:text-red-600" onClick={async () => { if (!confirm("إزالة العضو؟")) return; await supabase().from("workspace_members").delete().eq("workspace_id", w.id).eq("user_id", m.user_id); load(); }}><X size={14} /></button>
-                    </>
-                  ) : <span className="chip bg-ink/5 text-muted">{ROLES[m.role]}</span>}
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex -space-x-2 space-x-reverse">{members.slice(0, 6).map((m) => <Avatar key={m.user_id} size={32} name={m.profile?.full_name || m.profile?.email || "?"} />)}</div>
+              <p className="flex-1 text-sm text-muted">{members.length} عضو{sent.length ? ` · ${sent.length} دعوة معلّقة` : ""}</p>
+              <button className="btn-primary" onClick={() => { onSwitch(); router.push("/team"); }}><Users size={15} /> الفريق والصلاحيات</button>
             </div>
+            <p className="text-xs text-muted mt-3">الدعوات، الأدوار، وصلاحيات كل موظف بالتفصيل تلقاها في صفحة «الفريق».</p>
           </section>
-
-          {isOwner && (
-            <section className="card p-5">
-              <h3 className="font-semibold mb-1">دعوة شخص</h3>
-              <p className="text-xs text-muted mb-3">المحرر يضيف ويعدّل المهام والصفحات والمالية في هذي المساحة، والمشاهد يقرأ فقط. «حياتي» وعباداتك ما تنشارك أبدًا.</p>
-              <div className="flex flex-wrap gap-2">
-                <div className="relative flex-1 min-w-[200px]"><Mail size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" /><input className="input pr-9" dir="ltr" type="email" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && invite()} /></div>
-                <select className="input w-auto" value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="editor">محرر</option><option value="viewer">مشاهد</option></select>
-                <button className="btn-primary" onClick={invite}>دعوة</button>
-              </div>
-              {msg && <p className="text-sm text-brand mt-3">{msg}</p>}
-              {sent.length > 0 && (
-                <div className="mt-4 space-y-1">
-                  <div className="flex items-center justify-between"><p className="text-xs font-semibold text-muted">دعوات معلّقة</p>
-                    <button className="text-xs text-brand flex items-center gap-1" onClick={copyLink}>{copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "تم النسخ" : "نسخ رسالة الدعوة"}</button></div>
-                  {sent.map((i) => (
-                    <div key={i.id} className="flex items-center gap-2 text-sm px-2 py-1.5 rounded-lg hover:bg-ink/[.03]">
-                      <span className="flex-1" dir="ltr">{i.email}</span><span className="chip bg-ink/5 text-muted">{ROLES[i.role]}</span>
-                      <button className="icon-btn h-7 w-7" onClick={async () => { await supabase().from("workspace_invites").delete().eq("id", i.id); load(); }}><X size={13} /></button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
 
           <div className="flex gap-2">
             {isOwner ? (
