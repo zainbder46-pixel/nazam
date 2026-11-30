@@ -10,12 +10,19 @@ export type Profile = {
   id: string; email: string | null; full_name: string | null;
   city: string; quran_daily_goal: number; currency: string;
   save_fixed_pct?: number; save_var_pct?: number;
+  notify_email?: boolean;
 };
 
-export type Member = { workspace_id: string; user_id: string; role: Role; profile?: Profile };
+export type Member = { workspace_id: string; user_id: string; role: Role; role_id?: string | null; perms?: Record<string, boolean>; title?: string | null; profile?: Profile };
+export type WsRole = { id: string; workspace_id: string; name: string; color: string; perms: Record<string, boolean>; is_default: boolean; position: number };
+export type TaskPerson = { task_id: string; user_id: string; kind: "assignee" | "follower"; workspace_id: string; added_at: string };
+export type TaskComment = { id: string; task_id: string; workspace_id: string; user_id: string; body: string; files: FileRef[]; created_at: string; edited_at: string | null };
+export type FileRef = { path: string; name: string; size: number; mime: string | null };
+export type TaskFile = FileRef & { id: string; task_id: string; workspace_id: string; comment_id: string | null; uploaded_by: string | null; created_at: string };
+export type TaskEvent = { id: string; task_id: string; user_id: string | null; field: string; old_value: string | null; new_value: string | null; reason: string | null; created_at: string };
 
 export type Invite = {
-  id: string; workspace_id: string; email: string; role: Role;
+  id: string; workspace_id: string; email: string; role: Role; role_id?: string | null;
   status: "pending" | "accepted" | "declined"; created_at: string;
   workspace?: Pick<Workspace, "name" | "icon">;
 };
@@ -27,11 +34,13 @@ export type Recurrence = "none" | "daily" | "weekdays" | "weekly" | "monthly" | 
 
 export type Task = {
   id: string; workspace_id: string; list_id: string | null; parent_id: string | null;
-  title: string; notes: string | null; status: "todo" | "doing" | "done";
+  title: string; notes: string | null; status: "todo" | "doing" | "review" | "done";
   priority: number; area: Area; due_date: string | null; due_time: string | null;
   recurrence: Recurrence; assignee_id: string | null; position: number;
   completed_at: string | null; created_by: string | null; created_at: string;
   kind?: "task" | "meeting"; location?: string | null; end_time?: string | null; remind_before?: number | null;
+  parent_title?: string | null; comment_count?: number; file_count?: number; last_comment_at?: string | null;
+  replied_at?: string | null; needs_follower?: boolean; change_reason?: string | null;
 };
 
 export type Attendee = { task_id: string; user_id: string; workspace_id: string; response: "invited" | "yes" | "no" | "maybe" };

@@ -71,11 +71,20 @@ export const RECURRENCE: Record<Recurrence, string> = {
 };
 
 export const PRIORITY = [
-  { v: 0, label: "بدون", color: "#94a3b8" },
-  { v: 1, label: "منخفضة", color: "#0ea5e9" },
-  { v: 2, label: "متوسطة", color: "#f59e0b" },
-  { v: 3, label: "عالية", color: "#ef4444" },
+  { v: 0, label: "عادي", color: "#94a3b8" },
+  { v: 1, label: "عادي", color: "#94a3b8" },
+  { v: 2, label: "هام", color: "#f59e0b" },
+  { v: 3, label: "عاجل", color: "#ef4444" },
 ];
+/** خيارات الأولوية الثلاث: عادي، هام، عاجل */
+export const PRIORITY_OPTIONS = PRIORITY.slice(1);
+
+/** كم يوم تأخرت المهمة عن آخر مهلة (0 = مو متأخرة). أكثر من 10 = متجاوزة */
+export const lateDays = (due: string | null | undefined, status?: string) => {
+  if (!due || status === "done" || status === "review") return 0;
+  const d = Math.round((parseYmd(today()).getTime() - parseYmd(due).getTime()) / 86400000);
+  return d > 0 ? d : 0;
+};
 
 /** تحليل الإدخال السريع: "اجتماع مع العميل بكرة !3 #عمل" */
 export function parseQuick(input: string) {

@@ -25,3 +25,6 @@ export async function undoLast() {
 
 /** يطلب من الصفحات تعيد تحميل المهام والقوائم */
 export const refresh = () => window.dispatchEvent(new CustomEvent("nz:refresh"));
+
+/** رسالة قصيرة أسفل الشاشة (بدون تراجع) */
+export const notify = (label: string) => window.dispatchEvent(new CustomEvent("nz:notice", { detail: { label } }));
