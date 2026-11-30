@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
-import type { Invite, Member, Profile, TaskList, Workspace, WsRole } from "@/lib/types";
+import type { Client, Invite, Member, Profile, TaskList, Workspace, WsRole } from "@/lib/types";
 import { computePerm } from "@/lib/perms";
 
 type Ctx = {
@@ -18,6 +18,9 @@ type Ctx = {
   can: (k: string) => boolean;
   reloadMembers: () => Promise<void>;
   lists: TaskList[];
+  /** عملاء المساحة (مرتبين: الأم وبعدها التابعين) */
+  clients: Client[];
+  reloadClients: () => Promise<void>;
   invites: Invite[];
   canEdit: boolean;
   reloadWorkspaces: () => Promise<void>;
@@ -51,6 +54,9 @@ export function AppProvider({ userId, email, children }: { userId: string; email
     try { const id = localStorage.getItem("ws"); return id ? JSON.parse(localStorage.getItem(`nz:lists:${id}`) || "[]") : []; } catch { return []; }
   });
   const [invites, setInvites] = useState<Invite[]>([]);
+  const [clients, setClients] = useState<Client[]>(() => {
+    try { const id = localStorage.getItem("ws"); return id ? JSON.parse(localStorage.getItem(`nz:clients:${id}`) || "[]") : []; } catch { return []; }
+  });
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [tasksVersion, setTasksVersion] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -79,6 +85,17 @@ export function AppProvider({ userId, email, children }: { userId: string; email
   }, [sb, email]);
 
   const ws = useMemo(() => workspaces.find((w) => w.id === wsId) ?? null, [workspaces, wsId]);
+
+  const reloadClients = useCallback(async () => {
+    if (!wsId) return;
+    const { data } = await sb.from("clients").select("*").eq("workspace_id", wsId).eq("archived", false).order("position");
+    const rows = (data as Client[]) ?? [];
+    // الأم وتحتها التابعين
+    const sorted = rows.filter((c) => !c.parent_id || !rows.some((x) => x.id === c.parent_id))
+      .flatMap((c) => [c, ...rows.filter((x) => x.parent_id === c.id)]);
+    setClients(sorted);
+    try { localStorage.setItem(`nz:clients:${wsId}`, JSON.stringify(sorted)); } catch {}
+  }, [sb, wsId]);
 
   const reloadLists = useCallback(async () => {
     if (!wsId) return;
@@ -112,9 +129,11 @@ export function AppProvider({ userId, email, children }: { userId: string; email
     if (!wsId) return;
     localStorage.setItem("ws", wsId);
     try { const cached = localStorage.getItem(`nz:lists:${wsId}`); if (cached) setLists(JSON.parse(cached)); } catch {}
+    try { setClients(JSON.parse(localStorage.getItem(`nz:clients:${wsId}`) || "[]")); } catch { setClients([]); }
     reloadLists();
+    reloadClients();
     loadMembers();
-  }, [wsId, reloadLists, loadMembers]);
+  }, [wsId, reloadLists, reloadClients, loadMembers]);
 
   useEffect(() => {
     const on = () => reloadLists();
@@ -146,7 +165,7 @@ export function AppProvider({ userId, email, children }: { userId: string; email
   }), [ws?.is_personal, ws?.role, me?.role, me?.perms, myRole?.perms]);
 
   const value: Ctx = {
-    userId, email, profile, workspaces, ws, setWsId: setWsIdState, members, roles, can, reloadMembers: loadMembers, lists, invites,
+    userId, email, profile, workspaces, ws, setWsId: setWsIdState, members, roles, can, reloadMembers: loadMembers, lists, clients, reloadClients, invites,
     canEdit: ws?.role === "owner" || ws?.role === "editor",
     reloadWorkspaces, reloadLists, reloadInvites, updateProfile,
     quickAddOpen, setQuickAddOpen, tasksVersion, wsLoaded, bumpTasks: () => setTasksVersion((v) => v + 1),

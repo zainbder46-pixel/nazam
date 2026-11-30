@@ -11,6 +11,7 @@ import { Drawer, AutoTextarea, Modal } from "./ui";
 import { Avatar, Checkbox, completeTask, memberName } from "./TaskItem";
 import { TaskChat, TaskFiles, TaskLog } from "./TaskThreads";
 import { useApp } from "./AppProvider";
+import { ClientSelect } from "./Clients";
 
 export const REMIND = [
   { v: null, l: "بوقتها" }, { v: 5, l: "قبل 5 دقائق" }, { v: 10, l: "قبل 10 دقائق" }, { v: 15, l: "قبل ربع ساعة" },
@@ -27,7 +28,7 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
   onOpenTask?: (t: Task) => void; unread?: boolean; markRead?: (id: string) => void;
 }) {
   const allowedAreas = areasFor(kind);
-  const { userId, ws, can } = useApp();
+  const { userId, ws, can, clients } = useApp();
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [sub, setSub] = useState("");
@@ -260,6 +261,12 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
           )}
 
           <div className="grid grid-cols-2 gap-3">
+            {shared && clients.length > 0 && (
+              <div>
+                <label className="label">العميل</label>
+                <ClientSelect clients={clients} value={task.client_id} disabled={!ed.title} onChange={(v) => patch({ client_id: v })} />
+              </div>
+            )}
             <div>
               <label className="label">الحالة</label>
               <select className="input" disabled={!canEdit || !ed.status} value={task.status}
@@ -270,9 +277,9 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
               </select>
             </div>
             <div>
-              <label className="label">القائمة</label>
+              <label className="label">{shared ? "القسم" : "القائمة"}</label>
               <select className="input" disabled={!ed.title} value={task.list_id ?? ""} onChange={(e) => patch({ list_id: e.target.value || null })}>
-                <option value="">📥 صندوق الوارد</option>
+                <option value="">{shared ? "بدون قسم" : "📥 صندوق الوارد"}</option>
                 {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
             </div>

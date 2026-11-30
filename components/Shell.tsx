@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Sun, Moon, LayoutDashboard, ListTodo, FileText, HandHeart, Wallet, Users, Plus, LogOut, ChevronDown, Check, Bell, Star, MessageCircle, BarChart3, Shield, MoreHorizontal, Lock,
+  Sun, Moon, LayoutDashboard, ListTodo, HandHeart, Wallet, Users, Plus, LogOut, ChevronDown, Check, Bell, MessageCircle, BarChart3, Shield, MoreHorizontal, Lock,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { supabase } from "@/lib/supabase/client";
@@ -14,19 +14,18 @@ import { ActionToast } from "./ActionToast";
 import { OfflineBanner } from "./OfflineBanner";
 import { clearOffline } from "@/lib/offline";
 import { useUnread } from "@/lib/useUnread";
-import type { Invite, Page } from "@/lib/types";
+import type { Invite } from "@/lib/types";
 
 const ALL_NAV = [
   { href: "/", label: "اليوم", icon: LayoutDashboard },
   { href: "/tasks", label: "المهام", icon: ListTodo },
-  { href: "/report", label: "التقرير", icon: BarChart3, sharedOnly: true },
+  { href: "/report", label: "التقرير", icon: BarChart3, sharedOnly: true, perm: "reports.view" },
   { href: "/chat", label: "المحادثة", icon: MessageCircle, sharedOnly: true, perm: "chat.use" },
-  { href: "/pages", label: "الصفحات", icon: FileText, perm: "pages.view" },
   { href: "/faith", label: "العبادات", icon: HandHeart, personalOnly: true },
   { href: "/finance", label: "المالية", icon: Wallet, perm: "finance.view" },
   { href: "/team", label: "الفريق", icon: Shield, sharedOnly: true },
-  { href: "/spaces", label: "المساحات", icon: Users },
-] as { href: string; label: string; icon: typeof Users; personalOnly?: boolean; sharedOnly?: boolean; perm?: string }[];
+  { href: "/spaces", label: "المساحات", icon: Users, admin: true },
+] as { href: string; label: string; icon: typeof Users; personalOnly?: boolean; sharedOnly?: boolean; perm?: string; admin?: boolean }[];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -36,17 +35,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const unread = useUnread(ws && !ws.is_personal ? ws.id : null, userId, path.startsWith("/chat"));
   const [wsOpen, setWsOpen] = useState(false);
   const [dark, setDark] = useState(false);
-  const [pages, setPages] = useState<Pick<Page, "id" | "title" | "icon" | "is_favorite">[]>([]);
-
   useEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
-  useEffect(() => {
-    if (!ws) return;
-    supabase().from("pages").select("id,title,icon,is_favorite").eq("workspace_id", ws.id).is("parent_id", null)
-      .order("is_favorite", { ascending: false }).order("position").limit(12)
-      .then(({ data }) => setPages(data ?? []));
-    // نحدّث قائمة الصفحات لما تتغير المساحة أو تتنقل داخل قسم الصفحات فقط
-  }, [ws?.id, path.startsWith("/pages") ? path : ""]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const toggleTheme = () => {
     const next = !dark; setDark(next);
     document.documentElement.classList.toggle("dark", next);
@@ -56,7 +45,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // العبادات تظهر في «حياتي» فقط — خاصة فيك وما تنعرض في أي مساحة ثانية
   // المحادثة للمساحات المشتركة بدالها
   const homeLabel = ws && !ws.is_personal ? (can("reports.view") || can("tasks.view_all") ? "لوحة القيادة" : "الرئيسية") : "اليوم";
-  const NAV = ALL_NAV.filter((n) => (!n.personalOnly || ws?.is_personal) && (!n.sharedOnly || (ws && !ws.is_personal)) && (!n.perm || can(n.perm)))
+  const NAV = ALL_NAV.filter((n) => (!n.personalOnly || ws?.is_personal) && (!n.sharedOnly || (ws && !ws.is_personal)) && (!n.perm || can(n.perm)) && (!n.admin || profile?.can_create_spaces || invites.length > 0))
     .map((n) => (n.href === "/" ? { ...n, label: homeLabel } : n));
   const MOBILE = NAV.length > 6 ? NAV.slice(0, 4) : NAV;
   const EXTRA = NAV.length > 6 ? NAV.slice(4) : [];
@@ -122,16 +111,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
 
-        <div className="mt-5 flex-1 overflow-y-auto">
-          <p className="px-3 text-[11px] font-semibold text-muted mb-1">صفحات {ws?.name}</p>
-          {pages.map((p) => (
-            <Link key={p.id} href={`/pages/${p.id}`}
-              className={cn("flex items-center gap-2 rounded-lg px-3 h-8 text-sm truncate transition", path === `/pages/${p.id}` ? "bg-ink/5 font-medium" : "text-ink/70 hover:bg-ink/5")}>
-              <span>{p.icon}</span><span className="truncate flex-1">{p.title}</span>
-              {p.is_favorite && <Star size={12} className="text-gold fill-gold" />}
-            </Link>
-          ))}
-        </div>
+        <div className="flex-1" />
 
         <div className="border-t border-line pt-3 flex items-center gap-2">
           <div className="h-8 w-8 rounded-full bg-gold/20 text-gold flex items-center justify-center text-sm font-bold">

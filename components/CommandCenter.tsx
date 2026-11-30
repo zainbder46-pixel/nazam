@@ -33,7 +33,7 @@ export function ago(iso?: string | null) {
 
 /** الصفحة الرئيسية لمساحات الفريق: المدير يشوف وش يحتاج قراره وحال الفريق، والموظف يشوف وش مطلوب منه */
 export function CommandCenter() {
-  const { ws, members, lists, canEdit, tasksVersion, userId, can, profile, setQuickAddOpen, invites } = useApp();
+  const { ws, members, lists, canEdit, tasksVersion, userId, can, profile, setQuickAddOpen, invites, clients } = useApp();
   const { tasks, update, remove, add, people, reads, markRead, setTaskPeople } = useTasks(ws?.id, tasksVersion);
   const [open, setOpen] = useState<Task | null>(null);
   const [scores, setScores] = useState<Score[]>([]);
@@ -41,6 +41,7 @@ export function CommandCenter() {
   const [comments, setComments] = useState<Cm[]>([]);
   const [kpi, setKpi] = useState<string | null>(null);
   const [who, setWho] = useState<string | null>(null);
+  const [cSel, setCSel] = useState<string | null>(null);
   const [more, setMore] = useState<Record<string, boolean>>({});
   const t0 = today();
   const boss = can("reports.view") || can("tasks.view_all");
@@ -238,6 +239,28 @@ export function CommandCenter() {
         </div>
       </section>
 
+      {/* تقييمي — للموظف، ثابت فوق */}
+      {!boss && (
+        <section className="card p-4 sm:p-5">
+          <div className="flex items-center gap-4">
+            <div className="flex-1 min-w-0">
+              <h2 className="font-semibold">⭐ تقييمك هالشهر</h2>
+              <p className="text-[11px] text-muted mt-0.5 leading-5">يبدأ من 100 · يرتفع بس لما يعتمد المدير مهمتك وكانت مسلّمة قبل مهلتها · ينقص على التأخير، والعاجل ينقص أكثر · المتأخرة المفتوحة تنقص كل ما طالت</p>
+            </div>
+            <span className="text-3xl font-bold shrink-0" style={{ color: !me ? "#94a3b8" : me.score >= 85 ? "#16a34a" : me.score >= 65 ? "#f59e0b" : "#ef4444" }}>{me?.score ?? "—"}</span>
+          </div>
+          <Progress value={me?.score ?? 0} className="h-2 mt-3" color={!me ? undefined : me.score >= 85 ? "#16a34a" : me.score >= 65 ? "#f59e0b" : "#ef4444"} />
+          {me && (
+            <div className="flex flex-wrap gap-1.5 mt-3 text-[11px] font-medium">
+              <span className="chip bg-green-500/10 text-green-700">✅ {me.on_time} اعتُمدت في وقتها</span>
+              {me.late > 0 && <span className="chip bg-red-500/10 text-red-600">🐢 {me.late} سلّمتها متأخر</span>}
+              {me.overdue > 0 && <span className="chip bg-red-500/10 text-red-600">⏰ {me.overdue} متأخرة مفتوحة</span>}
+              <span className="chip bg-ink/5 text-muted">📂 {me.open_count} مفتوحة</span>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* المؤشرات */}
       <section>
         <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
@@ -288,6 +311,48 @@ export function CommandCenter() {
         </section>
 
         <div className="space-y-6">
+          {/* العملاء — للمدير */}
+          {boss && clients.length > 0 && (() => {
+            const tops = clients.filter((c) => !c.parent_id || !clients.some((x) => x.id === c.parent_id));
+            const of = (cid: string) => openAll.filter((t) => t.client_id === cid || clients.find((x) => x.id === t.client_id)?.parent_id === cid);
+            const rows = tops.map((c) => {
+              const l = of(c.id);
+              return { c, open: l.filter((t) => t.status !== "review").length, late: l.filter((t) => late(t) > 0 && t.status !== "review").length, review: l.filter((t) => t.status === "review").length, list: l };
+            }).sort((a, b) => b.late - a.late || b.open - a.open);
+            const max = Math.max(1, ...rows.map((r) => r.open));
+            return (
+              <section className="card p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="font-semibold">🏢 العملاء</h2>
+                  <Link href="/tasks" className="text-xs text-brand">كل المهام</Link>
+                </div>
+                <div className="space-y-1.5">
+                  {rows.map((r) => (
+                    <div key={r.c.id}>
+                      <button onClick={() => setCSel(cSel === r.c.id ? null : r.c.id)}
+                        className={cn("w-full text-right rounded-xl border px-3 py-2 transition", cSel === r.c.id ? "border-brand bg-brand/5" : "border-line hover:bg-ink/[.02]")}>
+                        <div className="flex items-center gap-2">
+                          <span className="h-2.5 w-2.5 rounded-[3px] shrink-0" style={{ background: r.c.color }} />
+                          <span className="text-sm font-medium flex-1 truncate">{r.c.name}</span>
+                          {r.late > 0 && <span className="chip bg-red-500/10 text-red-600 text-[10.5px]">⏰ {r.late}</span>}
+                          {r.review > 0 && <span className="chip bg-amber-500/10 text-amber-700 text-[10.5px]">⏳ {r.review}</span>}
+                          <span className="text-xs text-muted w-6 text-left">{r.open}</span>
+                        </div>
+                        <Progress value={(r.open / max) * 100} className="h-1 mt-1.5" color={r.c.color} />
+                      </button>
+                      {cSel === r.c.id && (
+                        <div className="mt-1 mb-2 rounded-2xl border border-line p-1 anim-rise">
+                          {r.list.length ? [...r.list].sort((a, b) => late(b) - late(a) || b.priority - a.priority).slice(0, 15).map((t) => row(t, t.status === "review" && (isFol(t) || canCloseAll) ? "approve" : undefined))
+                            : <p className="text-sm text-muted p-3">ما فيه مهام مفتوحة لهالعميل</p>}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
+
           {/* الفريق — للمدير */}
           {boss && members.length > 0 && (
             <section className="card p-4">
@@ -348,18 +413,6 @@ export function CommandCenter() {
             </section>
           )}
 
-          {/* تقييمي — للموظف */}
-          {!boss && me && (
-            <section className="card p-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold">⭐ تقييمك هالشهر</h2>
-                <span className="text-2xl font-bold" style={{ color: me.score >= 85 ? "#16a34a" : me.score >= 65 ? "#f59e0b" : "#ef4444" }}>{me.score}</span>
-              </div>
-              <Progress value={me.score} className="h-2 mt-2" color={me.score >= 85 ? "#16a34a" : me.score >= 65 ? "#f59e0b" : "#ef4444"} />
-              <p className="text-[11px] text-muted mt-2">{me.notes || "سلّم مهامك قبل مهلتها عشان يرتفع، والعاجل المتأخر ينزّله أكثر"}</p>
-            </section>
-          )}
-
           {/* الأسبوع */}
           <section className="card p-4">
             <h2 className="font-semibold mb-3">🗓️ مهل الأسبوع</h2>
@@ -388,8 +441,8 @@ export function CommandCenter() {
             </div>
           </section>
 
-          {/* آخر الحركة */}
-          <section className="card p-4">
+          {/* آخر الحركة — للمدير */}
+          {boss && <section className="card p-4">
             <h2 className="font-semibold mb-3">⚡ آخر الحركة</h2>
             {!feed.length ? <p className="text-sm text-muted">ما فيه حركة للحين</p> : (
               <div className="space-y-3">
@@ -408,7 +461,7 @@ export function CommandCenter() {
                 })}
               </div>
             )}
-          </section>
+          </section>}
         </div>
       </div>
 

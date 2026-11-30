@@ -12,7 +12,8 @@ import { AREAS, PRIORITY, RECURRENCE, addDays, areasFor, cn, friendlyDate, parse
 import type { Area, Recurrence } from "@/lib/types";
 
 export function QuickAdd() {
-  const { quickAddOpen, setQuickAddOpen, ws, lists, userId, bumpTasks, members, can } = useApp();
+  const { quickAddOpen, setQuickAddOpen, ws, lists, userId, bumpTasks, members, can, clients } = useApp();
+  const [clientId, setClientId] = useState<string | null>(null);
   const [who, setWho] = useState<string[]>([]);
   const shared = !!ws && !ws.is_personal;
   const [text, setText] = useState("");
@@ -25,6 +26,7 @@ export function QuickAdd() {
   const ref = useRef<HTMLInputElement>(null);
 
   const allowed = areasFor(ws?.kind);
+  useEffect(() => { setClientId(null); setListId(""); }, [ws?.id]);
   useEffect(() => {
     if (quickAddOpen) { setText(""); setDue(null); setPriority(0); setRec("none"); setWho([]); setArea(allowed[0]); setTimeout(() => ref.current?.focus(), 30); }
   }, [quickAddOpen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -38,7 +40,7 @@ export function QuickAdd() {
     if (!ws || !parsed.title) return;
     setSaving(true);
     const { data, error } = await supabase().from("tasks").insert({
-      workspace_id: ws.id, list_id: listId || null, title: parsed.title, due_date: finalDue,
+      workspace_id: ws.id, list_id: listId || null, client_id: shared ? clientId : null, title: parsed.title, due_date: finalDue,
       priority: finalPriority, area: finalArea, recurrence: rec, created_by: userId, position: Date.now(),
     }).select("id").single();
     if (error) { notify(permError(error.message)); setSaving(false); return; }
@@ -70,6 +72,20 @@ export function QuickAdd() {
             </button>
           ))}
         </div>
+
+        {shared && clients.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-3">
+            <span className="text-xs text-muted">🏢 العميل:</span>
+            {clients.map((c) => {
+              const on = clientId === c.id;
+              return (
+                <button key={c.id} onClick={() => setClientId(on ? null : c.id)}
+                  className={cn("chip h-7 px-2.5 text-xs border", on ? "text-white border-transparent font-medium" : "border-line text-muted")}
+                  style={on ? { background: c.color } : {}}>{c.parent_id ? "↳ " : ""}{c.name}</button>
+              );
+            })}
+          </div>
+        )}
 
         {shared && members.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5 mb-3">
@@ -111,7 +127,7 @@ export function QuickAdd() {
             </select>
           </div>
           <select value={listId} onChange={(e) => setListId(e.target.value)} className="input h-9 w-auto flex-1 sm:flex-none text-xs">
-            <option value="">📥 صندوق الوارد</option>
+            <option value="">{shared ? "🗂️ القسم" : "📥 صندوق الوارد"}</option>
             {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
           <button className="btn-primary mr-auto" disabled={!parsed.title || saving} onClick={() => save()}>

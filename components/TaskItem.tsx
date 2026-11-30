@@ -7,6 +7,7 @@ import { AREAS, PRIORITY, cn, friendlyDate, lateDays, nextOccurrence, today } fr
 import { notify, pushUndo } from "@/lib/undo";
 import { permError } from "@/lib/perms";
 import type { Member, Task, TaskPerson } from "@/lib/types";
+import { useApp } from "./AppProvider";
 
 /** إكمال مهمة — المتكررة تنتقل لموعدها القادم، وكل إنجاز ينسجل ويقبل التراجع.
  *  في مساحات الفريق: المسؤول اللي ما عنده صلاحية الإقفال تتحول مهمته لـ«ينتظر إقفال» */
@@ -91,6 +92,8 @@ export function TaskItem({ task, members, onChange, onOpen, canEdit, showArea = 
   onOpen?: (t: Task) => void; canEdit: boolean; showArea?: boolean; subCount?: { done: number; total: number };
   people?: TaskPerson[]; unread?: boolean; showParent?: boolean;
 }) {
+  const { clients } = useApp();
+  const client = task.client_id ? clients.find((c) => c.id === task.client_id) : null;
   const [busy, setBusy] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const done = task.status === "done" || celebrating;
@@ -126,6 +129,7 @@ export function TaskItem({ task, members, onChange, onOpen, canEdit, showArea = 
         {showParent && task.parent_title && <p className="text-[11px] text-muted truncate">↳ جزء من: {task.parent_title}</p>}
         <p className={cn("text-sm leading-6 transition-colors", done && "line-through text-muted", celebrating && "text-brand", unread && "font-semibold")}>{task.title}</p>
         <div className="flex flex-wrap items-center gap-1.5 mt-0.5 empty:hidden">
+          {client && <span className="chip font-medium" style={{ background: client.color + "1a", color: client.color }}>🏢 {client.name}</span>}
           {task.priority >= 2 && <span className="chip text-white font-semibold" style={{ background: pr.color }}>{pr.label}</span>}
           {task.due_date && (
             <span className={cn("chip", late > 10 ? "bg-red-600 text-white font-semibold" : late > 0 ? "bg-red-500/10 text-red-600" : task.due_date === today() ? "bg-brand/10 text-brand" : "bg-ink/5 text-muted")}>
