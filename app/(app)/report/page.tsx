@@ -80,7 +80,7 @@ export default function ReportPage() {
             <button className="icon-btn" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronLeft size={16} /></button>
           </div>
         </div>
-        <p className="text-xs text-muted mb-4 leading-5">يبدأ كل موظف من 100. الإنجاز في الوقت يزيد (حتى +10)، والتأخير ينقص، والعاجل إذا تأخر ينقص أكثر من الهام والعادي، والمتأخرة المفتوحة تنقص كل ما طالت.</p>
+        <p className="text-xs text-muted mb-4 leading-5">يبدأ كل موظف من 100. يرتفع (حتى +10) بس على مهمة اعتمدها المدير أو المتابع وكانت مسلّمة قبل مهلتها — والتأخير يحتسب بتاريخ التسليم مو الاعتماد. التأخير ينقص، والعاجل ينقص أكثر من الهام والعادي، والمتأخرة المفتوحة تنقص كل ما طالت.</p>
         {!scores.length && <p className="text-sm text-muted">ما فيه بيانات</p>}
         <div className="space-y-3">
           {[...scores].sort((a, b) => b.score - a.score).map((s) => {
