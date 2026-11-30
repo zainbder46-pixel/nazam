@@ -14,7 +14,22 @@ export async function completeTask(t: Task, origin?: { x: number; y: number }): 
   const sb = supabase();
   const prev = { status: t.status, due_date: t.due_date, completed_at: t.completed_at };
 
-  // شيل التشييك عن مهمة منجزة أو بانتظار الإقفال
+  // مهمة بانتظار الإقفال: المتابع/المدير يقفلها، والمسؤول نفسه يرجعها (يسحب التسليم)
+  if (t.status === "review") {
+    const now = new Date().toISOString();
+    const { data: row, error } = await sb.from("tasks").update({ status: "done", completed_at: now }).eq("id", t.id).select("status,completed_at,due_date").maybeSingle();
+    if (!error && row?.status === "done") {
+      const ins = await sb.from("task_completions").insert({ task_id: t.id, workspace_id: t.workspace_id, title: t.title }).select("id").single();
+      const compId = ins.data?.id as string | undefined;
+      pushUndo(`اعتمدت وأقفلت «${t.title}»`, async () => {
+        await sb.from("tasks").update(prev).eq("id", t.id);
+        if (compId) await sb.from("task_completions").delete().eq("id", compId);
+      }, { title: t.title, recurring: false, next: null, x: origin?.x, y: origin?.y });
+      return row as Partial<Task>;
+    }
+  }
+
+  // شيل التشييك عن مهمة منجزة أو سحب التسليم
   if (t.status === "done" || t.status === "review") {
     const patch = { status: "todo" as const, completed_at: null };
     const { error } = await sb.from("tasks").update(patch).eq("id", t.id);

@@ -34,6 +34,8 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
   const [loc, setLoc] = useState("");
   const [att, setAtt] = useState<Attendee[]>([]);
   const [tab, setTab] = useState<Tab>("details");
+  const [backOpen, setBackOpen] = useState(false);
+  const [backNote, setBackNote] = useState("");
   const [reasonFor, setReasonFor] = useState<{ label: string; run: (r: string) => Promise<boolean>; cancel: () => void } | null>(null);
   const [reason, setReason] = useState("");
   useEffect(() => { setTitle(task?.title ?? ""); setNotes(task?.notes ?? ""); setLoc(task?.location ?? ""); }, [task?.id]); // eslint-disable-line
@@ -61,6 +63,19 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
     del: !shared || task.created_by === userId || can("tasks.delete"),
   };
   const needsReason = shared && assignees.some((u) => u !== userId);
+  const canClose = shared && (isFol || (can("tasks.close") && (isInv || can("tasks.view_all") || can("tasks.edit_any"))));
+  const sendBack = async () => {
+    const note = backNote.trim();
+    if (!note) return;
+    const sb = supabase();
+    const c = await sb.from("task_comments").insert({ task_id: task.id, workspace_id: task.workspace_id, body: `↩️ رجّعتها لك: ${note}` });
+    if (c.error) return notify(permError(c.error.message));
+    const { error } = await sb.from("tasks").update({ status: "doing", completed_at: null }).eq("id", task.id);
+    if (error) return notify(permError(error.message));
+    onChange(task.id, { status: "doing", completed_at: null });
+    setBackOpen(false);
+    notify("رجّعناها للمسؤول مع ملاحظتك");
+  };
 
   const askReason = (label: string, run: (r: string) => Promise<boolean>, cancel: () => void) => { setReason(""); setReasonFor({ label, run, cancel }); };
 
@@ -221,8 +236,14 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
             </div>
           )}
           {task.status === "review" && (
-            <div className="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 px-3 py-2 text-sm">
-              ⏳ المسؤول خلّصها وتنتظر إقفال المتابع{isFol || can("tasks.close") ? " — راجعها واضغط الدائرة للإقفال" : ""}
+            <div className="rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 px-3 py-2.5 text-sm space-y-2">
+              <p>⏳ المسؤول سلّمها وتنتظر {canClose ? "اعتمادك" : "إقفال المتابع"}</p>
+              {canClose && (
+                <div className="flex gap-2">
+                  <button className="btn-primary h-9 flex-1 text-sm" onClick={async () => onChange(task.id, await completeTask(task))}>✅ اعتمد وأقفل</button>
+                  <button className="btn-outline h-9 flex-1 text-sm" onClick={() => { setBackNote(""); setBackOpen(true); }}>↩️ رجّعها بملاحظة</button>
+                </div>
+              )}
             </div>
           )}
 
@@ -398,6 +419,14 @@ export function TaskDetail({ task, onClose, onChange, onDelete, lists, members, 
           <button className="btn-primary w-full" disabled={reason.trim().length < 3} onClick={async () => {
             const r = reasonFor; setReasonFor(null); if (r) await r.run(reason.trim());
           }}>حفظ التغيير</button>
+        </div>
+      </Modal>
+
+      <Modal open={backOpen} onClose={() => setBackOpen(false)} title="رجّعها للمسؤول">
+        <div className="space-y-3">
+          <p className="text-sm text-muted">اكتب وش الناقص أو وش يحتاج تعديل. الملاحظة تنحط في محادثة المهمة وتوصله إشعار، والمهمة ترجع «قيد العمل».</p>
+          <textarea autoFocus className="input min-h-[90px] py-2" placeholder="مثال: ناقص إرفاق العرض النهائي بعد تعديل الأسعار" value={backNote} onChange={(e) => setBackNote(e.target.value)} />
+          <button className="btn-primary w-full" disabled={backNote.trim().length < 3} onClick={sendBack}>رجّعها</button>
         </div>
       </Modal>
     </Drawer>

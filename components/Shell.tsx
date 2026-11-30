@@ -55,7 +55,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const logout = async () => { await clearOffline(); await supabase().auth.signOut(); router.replace("/login"); router.refresh(); };
   // العبادات تظهر في «حياتي» فقط — خاصة فيك وما تنعرض في أي مساحة ثانية
   // المحادثة للمساحات المشتركة بدالها
-  const NAV = ALL_NAV.filter((n) => (!n.personalOnly || ws?.is_personal) && (!n.sharedOnly || (ws && !ws.is_personal)) && (!n.perm || can(n.perm)));
+  const homeLabel = ws && !ws.is_personal ? (can("reports.view") || can("tasks.view_all") ? "لوحة القيادة" : "الرئيسية") : "اليوم";
+  const NAV = ALL_NAV.filter((n) => (!n.personalOnly || ws?.is_personal) && (!n.sharedOnly || (ws && !ws.is_personal)) && (!n.perm || can(n.perm)))
+    .map((n) => (n.href === "/" ? { ...n, label: homeLabel } : n));
   const MOBILE = NAV.length > 6 ? NAV.slice(0, 4) : NAV;
   const EXTRA = NAV.length > 6 ? NAV.slice(4) : [];
   const cols = ({ 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5", 6: "grid-cols-6" } as Record<number, string>)[MOBILE.length + (EXTRA.length ? 1 : 0)] ?? "grid-cols-5";
