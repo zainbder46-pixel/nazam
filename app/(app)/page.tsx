@@ -7,6 +7,7 @@ import { useApp } from "@/components/AppProvider";
 import { useTasks } from "@/lib/useTasks";
 import { TaskItem } from "@/components/TaskItem";
 import { TaskDetail } from "@/components/TaskDetail";
+import { CommandCenter } from "@/components/CommandCenter";
 import { PrayerTracker, useCountdown } from "@/components/PrayerTracker";
 import { Empty, Progress, Ring } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
@@ -14,7 +15,13 @@ import { CITIES, QURAN_PAGES } from "@/lib/prayer";
 import { cn, gregorianLong, hijri, money, monthEnd, monthStart, today } from "@/lib/utils";
 import type { Habit, HabitLog, PrayerLog, Task } from "@/lib/types";
 
-export default function TodayPage() {
+export default function HomePage() {
+  const { ws } = useApp();
+  // مساحات الفريق: لوحة قيادة (وش يحتاج قرارك وحال الفريق)، والمساحة الشخصية: يومي
+  return ws && !ws.is_personal ? <CommandCenter /> : <TodayPage />;
+}
+
+function TodayPage() {
   const { ws, profile, members, lists, canEdit, tasksVersion, setQuickAddOpen, invites, userId } = useApp();
   const personal = !!ws?.is_personal;
   const { tasks, update, remove, add } = useTasks(ws?.id, tasksVersion);
