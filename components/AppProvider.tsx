@@ -27,6 +27,8 @@ type Ctx = {
   quickAddOpen: boolean;
   setQuickAddOpen: (v: boolean) => void;
   tasksVersion: number;
+  /** خلص تحميل المساحات من السيرفر */
+  wsLoaded: boolean;
   bumpTasks: () => void;
 };
 
@@ -52,6 +54,7 @@ export function AppProvider({ userId, email, children }: { userId: string; email
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [tasksVersion, setTasksVersion] = useState(0);
   const [mounted, setMounted] = useState(false);
+  const [wsLoaded, setWsLoaded] = useState(false);
   useEffect(() => setMounted(true), []);
 
   const reloadWorkspaces = useCallback(async () => {
@@ -61,6 +64,7 @@ export function AppProvider({ userId, email, children }: { userId: string; email
       .map((r: any) => ({ ...r.workspaces, role: r.role }))
       .sort((a: Workspace, b: Workspace) => Number(b.is_personal) - Number(a.is_personal) || a.created_at.localeCompare(b.created_at));
     setWorkspaces(list);
+    setWsLoaded(true);
     try { const b = JSON.parse(localStorage.getItem(`nz:boot:${userId}`) || "{}"); localStorage.setItem(`nz:boot:${userId}`, JSON.stringify({ ...b, workspaces: list })); } catch {}
     setWsIdState((cur) => {
       const saved = cur ?? (typeof window !== "undefined" ? localStorage.getItem("ws") : null);
@@ -145,7 +149,7 @@ export function AppProvider({ userId, email, children }: { userId: string; email
     userId, email, profile, workspaces, ws, setWsId: setWsIdState, members, roles, can, reloadMembers: loadMembers, lists, invites,
     canEdit: ws?.role === "owner" || ws?.role === "editor",
     reloadWorkspaces, reloadLists, reloadInvites, updateProfile,
-    quickAddOpen, setQuickAddOpen, tasksVersion, bumpTasks: () => setTasksVersion((v) => v + 1),
+    quickAddOpen, setQuickAddOpen, tasksVersion, wsLoaded, bumpTasks: () => setTasksVersion((v) => v + 1),
   };
 
   // نعرض بعد التحميل في المتصفح فقط عشان الوقت والتاريخ يكونون بتوقيت جهازك

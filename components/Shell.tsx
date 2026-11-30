@@ -14,7 +14,7 @@ import { ActionToast } from "./ActionToast";
 import { OfflineBanner } from "./OfflineBanner";
 import { clearOffline } from "@/lib/offline";
 import { useUnread } from "@/lib/useUnread";
-import type { Page } from "@/lib/types";
+import type { Invite, Page } from "@/lib/types";
 
 const ALL_NAV = [
   { href: "/", label: "اليوم", icon: LayoutDashboard },
@@ -31,7 +31,7 @@ const ALL_NAV = [
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const { profile, email, workspaces, ws, setWsId, invites, setQuickAddOpen, canEdit, userId, can, members, roles } = useApp();
+  const { profile, email, workspaces, ws, setWsId, invites, setQuickAddOpen, canEdit, userId, can, members, roles, wsLoaded, reloadInvites, reloadWorkspaces } = useApp();
   const [more, setMore] = useState(false);
   const unread = useUnread(ws && !ws.is_personal ? ws.id : null, userId, path.startsWith("/chat"));
   const [wsOpen, setWsOpen] = useState(false);
@@ -69,6 +69,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
   if (bare) return <>{children}<ActionToast /><OfflineBanner /></>;
+  if (wsLoaded && !workspaces.length) return <NoSpace email={email} invites={invites} onDone={async () => { await Promise.all([reloadInvites(), reloadWorkspaces()]); }} logout={logout} />;
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
@@ -99,9 +100,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   ))}
                 </div>
               ))}
-              <Link href="/spaces" onClick={() => setWsOpen(false)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-brand hover:bg-ink/5 border-t border-line mt-1 pt-2">
+              {profile?.can_create_spaces && <Link href="/spaces" onClick={() => setWsOpen(false)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-brand hover:bg-ink/5 border-t border-line mt-1 pt-2">
                 <Plus size={14} /> مساحة جديدة
-              </Link>
+              </Link>}
             </div>
           )}
         </div>
@@ -198,5 +199,45 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <ActionToast />
       <OfflineBanner />
     </div>
+  );
+}
+
+/** حساب بدون أي مساحة: النظام مغلق، يدخل الموظف بدعوة من مديره فقط */
+function NoSpace({ email, invites, onDone, logout }: { email: string; invites: Invite[]; onDone: () => Promise<void>; logout: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const respond = async (id: string) => {
+    setBusy(id);
+    await supabase().rpc("respond_invite", { invite: id, accept: true });
+    await onDone();
+    setBusy(null);
+  };
+  return (
+    <main className="min-h-screen flex items-center justify-center p-6">
+      <div className="card max-w-md w-full p-6 text-center space-y-4 anim-rise">
+        <img src="/icon.svg" alt="" className="h-12 w-12 mx-auto" />
+        {invites.length ? (
+          <>
+            <h1 className="text-xl font-bold">عندك دعوة 📨</h1>
+            <div className="space-y-2 text-right">
+              {invites.map((i) => (
+                <div key={i.id} className="flex items-center gap-3 rounded-xl border border-line p-3">
+                  <span className="text-xl">{i.workspace?.icon}</span>
+                  <span className="flex-1 font-medium">{i.workspace?.name}</span>
+                  <button className="btn-primary h-9 px-4 text-sm" disabled={busy === i.id} onClick={() => respond(i.id)}>ادخل</button>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <h1 className="text-xl font-bold">حسابك جاهز ✅</h1>
+            <p className="text-sm text-muted leading-6">ما فيه مساحة مضاف لها حسابك للحين. اطلب من مديرك يدعوك على هالإيميل، وبعدها حدّث الصفحة:</p>
+            <p className="font-semibold" dir="ltr">{email}</p>
+            <button className="btn-primary w-full" onClick={() => location.reload()}>تحديث</button>
+          </>
+        )}
+        <button className="text-sm text-muted" onClick={logout}>تسجيل خروج</button>
+      </div>
+    </main>
   );
 }
