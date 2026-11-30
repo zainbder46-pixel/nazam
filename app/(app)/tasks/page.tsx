@@ -11,18 +11,24 @@ import { supabase } from "@/lib/supabase/client";
 import { AREAS, addDays, areasFor, cn, friendlyDate, lateDays, today } from "@/lib/utils";
 import { notify, pushUndo } from "@/lib/undo";
 import { permError } from "@/lib/perms";
-import type { Area, Task, TaskList } from "@/lib/types";
+import type { Area, Client, Task, TaskList } from "@/lib/types";
+import { ClientModal, inClient } from "@/components/Clients";
 
-type View = "mine" | "following" | "inbox" | "today" | "upcoming" | "meetings" | "all" | "done" | `list:${string}`;
+type View = "mine" | "following" | "inbox" | "today" | "upcoming" | "meetings" | "all" | "done" | `list:${string}` | `client:${string}`;
 const COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#16a34a", "#b45309", "#475569"];
 
 export default function TasksPage() {
-  const { ws, lists, members, canEdit, tasksVersion, reloadLists, setQuickAddOpen, setWsId, workspaces, userId, can } = useApp();
+  const { ws, lists, members, canEdit, tasksVersion, reloadLists, setQuickAddOpen, setWsId, workspaces, userId, can, clients, reloadClients } = useApp();
+  // فلاتر العميل والقسم + التجميع (تنطبق فوق أي عرض)
+  const [clientF, setClientF] = useState<string | null>(null);
+  const [deptF, setDeptF] = useState<string | null>(null);
+  const [groupBy, setGroupBy] = useState<"rank" | "client">("rank");
+  const [clientModal, setClientModal] = useState<Client | "new" | null>(null);
   const { tasks, loading, update, remove, add, people, reads, markRead, setTaskPeople } = useTasks(ws?.id, tasksVersion);
   const shared = !!ws && !ws.is_personal;
   const [view, setView] = useState<View>("today");
   const [who, setWho] = useState<string | null>(null);
-  useEffect(() => { setView(shared ? "mine" : "today"); setWho(null); }, [ws?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setView(shared ? "mine" : "today"); setWho(null); setClientF(null); setDeptF(null); }, [ws?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // روابط من لوحة القيادة: /tasks?view=following
   useEffect(() => {
     const v = new URLSearchParams(location.search).get("view");
@@ -60,7 +66,9 @@ export default function TasksPage() {
   const unread = (t: Task) => !!t.last_comment_at && t.last_comment_at > (reads[t.id] ?? "");
   const rank = (t: Task) => { const l = lateDays(t.due_date, t.status); return l > 10 ? 0 : l > 0 ? 1 : t.priority >= 3 ? 2 : t.due_date && t.due_date <= addDays(t0, 2) ? 3 : 4; };
   const byRank = (a: Task, b: Task) => rank(a) - rank(b) || (a.due_date ?? "9").localeCompare(b.due_date ?? "9") || b.priority - a.priority;
-  const filtered = useMemo(() => {
+  const extra = (list: Task[]) => list.filter((t) => (!clientF || inClient(clients, t.client_id, clientF)) && (!deptF || t.list_id === deptF));
+  const filtered = useMemo(() => extra(baseFiltered()), [roots, view, area, mode, t0, people, who, tasks, clientF, deptF, clients]); // eslint-disable-line react-hooks/exhaustive-deps
+  function baseFiltered(): Task[] {
     let r = roots;
     if (area !== "all") r = r.filter((t) => t.area === area);
     if (mode === "board") return view.startsWith("list:") ? r.filter((t) => t.list_id === view.slice(5)) : r.filter((t) => t.status !== "done" || (t.completed_at ?? "") > addDays(t0, -7));
@@ -73,9 +81,11 @@ export default function TasksPage() {
       case "meetings": return r.filter((t) => t.kind === "meeting" && t.status !== "done").sort((a, b) => `${a.due_date ?? "9"} ${a.due_time ?? ""}`.localeCompare(`${b.due_date ?? "9"} ${b.due_time ?? ""}`));
       case "all": return r.filter((t) => t.status !== "done");
       case "done": return r.filter((t) => t.status === "done").sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
-      default: return r.filter((t) => t.list_id === view.slice(5));
+      default:
+        if (view.startsWith("client:")) return r.filter((t) => t.status !== "done" && inClient(clients, t.client_id, view.slice(7))).sort(byRank);
+        return r.filter((t) => t.list_id === view.slice(5));
     }
-  }, [roots, view, area, mode, t0, people, who, tasks]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   const counts = {
     mine: myTasks.length, following: following.length,
@@ -99,10 +109,11 @@ export default function TasksPage() {
 
   const addInline = async () => {
     if (!ws || !inline.trim()) return;
-    const listId = view.startsWith("list:") ? view.slice(5) : null;
+    const listId = view.startsWith("list:") ? view.slice(5) : deptF;
+    const clientId = view.startsWith("client:") ? view.slice(7) : clientF;
     const due = view === "today" ? t0 : view === "upcoming" ? addDays(t0, 1) : null;
     const { data } = await supabase().from("tasks").insert({
-      workspace_id: ws.id, title: inline.trim(), list_id: listId, due_date: due, area: area === "all" ? allowed[0] : area, position: Date.now(),
+      workspace_id: ws.id, title: inline.trim(), list_id: listId, client_id: shared ? clientId : null, due_date: due, area: area === "all" ? allowed[0] : area, position: Date.now(),
     }).select().single();
     if (data) {
       add(data);
@@ -143,10 +154,17 @@ export default function TasksPage() {
       status === "done" ? { title: t.title, recurring: false, next: null } : undefined);
   };
 
-  const currentTitle = view === "mine" ? "مهامي" : view === "following" ? "متابعاتي" : view === "inbox" ? "صندوق الوارد" : view === "today" ? "اليوم" : view === "upcoming" ? "القادمة" : view === "meetings" ? "الاجتماعات" : view === "all" ? "كل المهام" : view === "done" ? "المنجزة" : lists.find((l) => `list:${l.id}` === view)?.name ?? "";
+  const currentTitle = view === "mine" ? "مهامي" : view === "following" ? "متابعاتي" : view === "inbox" ? "صندوق الوارد" : view === "today" ? "اليوم" : view === "upcoming" ? "القادمة" : view === "meetings" ? "الاجتماعات" : view === "all" ? "كل المهام" : view === "done" ? "المنجزة" : view.startsWith("client:") ? `🏢 ${clients.find((c) => c.id === view.slice(7))?.name ?? ""}` : lists.find((l) => `list:${l.id}` === view)?.name ?? "";
 
   // تجميع القائمة
   const groups: { key: string; label: string; items: Task[] }[] = useMemo(() => {
+    if (groupBy === "client" && shared && view !== "upcoming" && view !== "meetings" && !view.startsWith("client:")) {
+      const top = (t: Task) => { const c = clients.find((x) => x.id === t.client_id); return c ? (c.parent_id && clients.some((x) => x.id === c.parent_id) ? c.parent_id : c.id) : ""; };
+      const out = clients.filter((c) => !c.parent_id || !clients.some((x) => x.id === c.parent_id))
+        .map((c) => ({ key: c.id, label: `🏢 ${c.name}`, items: filtered.filter((t) => top(t) === c.id).sort(byRank) }));
+      out.push({ key: "none", label: "بدون عميل", items: filtered.filter((t) => !top(t)).sort(byRank) });
+      return out.filter((g) => g.items.length);
+    }
     if (view === "mine") {
       const g = (k: number) => filtered.filter((t) => rank(t) === k);
       return [
@@ -179,7 +197,7 @@ export default function TasksPage() {
       ].filter((g) => g.items.length);
     }
     return [{ key: "x", label: "", items: filtered }];
-  }, [filtered, view, t0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filtered, view, t0, groupBy, clients]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -217,7 +235,7 @@ export default function TasksPage() {
             </button>
           ))}
           <div className="hidden lg:flex items-center justify-between px-3 mt-4 mb-1">
-            <span className="text-[11px] font-semibold text-muted">القوائم</span>
+            <span className="text-[11px] font-semibold text-muted">{shared ? "الأقسام" : "القوائم"}</span>
             {canEdit && <button className="icon-btn h-6 w-6" onClick={() => setListModal("new")}><Plus size={14} /></button>}
           </div>
           {lists.map((l) => (
@@ -234,10 +252,59 @@ export default function TasksPage() {
               )}
             </div>
           ))}
-          {canEdit && <button className="lg:hidden shrink-0 btn-ghost h-9" onClick={() => setListModal("new")}><Plus size={14} /> قائمة</button>}
+          {canEdit && <button className="lg:hidden shrink-0 btn-ghost h-9" onClick={() => setListModal("new")}><Plus size={14} /> {shared ? "قسم" : "قائمة"}</button>}
+
+          {shared && (clients.length > 0 || can("clients.manage")) && (
+            <>
+              <div className="hidden lg:flex items-center justify-between px-3 mt-4 mb-1">
+                <span className="text-[11px] font-semibold text-muted">العملاء</span>
+                {can("clients.manage") && <button className="icon-btn h-6 w-6" onClick={() => setClientModal("new")}><Plus size={14} /></button>}
+              </div>
+              {clients.map((c) => {
+                const n = roots.filter((t) => t.status !== "done" && inClient(clients, t.client_id, c.id)).length;
+                const v = `client:${c.id}` as View;
+                return (
+                  <div key={c.id} className={cn("group shrink-0 flex items-center rounded-xl transition", view === v ? "bg-surface shadow-soft border border-line" : "hover:bg-ink/5")}>
+                    <button onClick={() => setView(v)} className={cn("flex-1 min-w-0 flex items-center gap-2.5 px-3 h-9 text-sm", c.parent_id && "lg:pr-7", view === v ? "font-semibold" : "text-ink/70")}>
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: c.color }} /> <span className="truncate">{c.name}</span>
+                      <span className="mr-auto text-xs text-muted lg:group-hover:hidden">{n || ""}</span>
+                    </button>
+                    {can("clients.manage") && (
+                      <span className={cn("items-center pl-1", view === v ? "flex" : "hidden lg:group-hover:flex")}>
+                        <button title="تعديل" onClick={() => setClientModal(c)} className="icon-btn h-7 w-7"><Pencil size={13} /></button>
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {can("clients.manage") && <button className="lg:hidden shrink-0 btn-ghost h-9" onClick={() => setClientModal("new")}><Plus size={14} /> عميل</button>}
+            </>
+          )}
         </div>
 
         <div className="min-w-0">
+          {/* فلتر العميل والقسم والتجميع — لمساحات الفريق */}
+          {shared && mode === "list" && (clients.length > 0 || lists.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {clients.length > 0 && !view.startsWith("client:") && (
+                <select className={cn("input h-9 w-auto text-xs", clientF && "border-brand text-brand font-medium")} value={clientF ?? ""} onChange={(e) => setClientF(e.target.value || null)}>
+                  <option value="">🏢 كل العملاء</option>
+                  {clients.map((c) => <option key={c.id} value={c.id}>{c.parent_id ? `　↳ ${c.name}` : c.name}</option>)}
+                </select>
+              )}
+              {lists.length > 0 && !view.startsWith("list:") && (
+                <select className={cn("input h-9 w-auto text-xs", deptF && "border-brand text-brand font-medium")} value={deptF ?? ""} onChange={(e) => setDeptF(e.target.value || null)}>
+                  <option value="">🗂️ كل الأقسام</option>
+                  {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                </select>
+              )}
+              {clients.length > 0 && !view.startsWith("client:") && view !== "upcoming" && view !== "meetings" && (
+                <Segmented value={groupBy} onChange={setGroupBy} options={[{ value: "rank", label: "حسب الأهمية" }, { value: "client", label: "حسب العميل" }]} />
+              )}
+              {(clientF || deptF) && <button className="text-xs text-muted hover:text-ink" onClick={() => { setClientF(null); setDeptF(null); }}>مسح الفلاتر ✕</button>}
+            </div>
+          )}
+
           {/* فلتر المجال */}
           <div className={cn("flex flex-wrap gap-1.5 mb-4", allowed.length < 2 && "hidden")}>
             <button onClick={() => setArea("all")} className={cn("chip h-7 px-3 text-xs border", area === "all" ? "bg-ink text-bg border-transparent" : "border-line text-muted")}>الكل</button>
@@ -316,6 +383,9 @@ export default function TasksPage() {
         onChange={update} onDelete={remove} lists={lists} members={members} canEdit={canEdit} allTasks={tasks} onAdd={add} kind={ws?.kind}
         people={people} setTaskPeople={setTaskPeople} onOpenTask={setOpen} markRead={markRead}
         unread={open ? unread(tasks.find((t) => t.id === open.id) ?? open) : false} />
+
+      <ClientModal value={clientModal} onClose={() => setClientModal(null)} wsId={ws?.id} clients={clients}
+        onSaved={async () => { await reloadClients(); setClientModal(null); }} />
 
       <ListModal value={listModal} onClose={() => setListModal(null)} wsId={ws?.id} onSaved={async () => { await reloadLists(); setListModal(null); }}
         onDeleted={async () => { await reloadLists(); setListModal(null); setView("all"); }} count={lists.length} />
