@@ -1,28 +1,30 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Inbox, Sun, AlarmClock, CalendarRange, ListChecks, CheckCircle2, Plus, LayoutList, Columns3, Trash2, Pencil, Users } from "lucide-react";
+import { Inbox, Sun, CalendarRange, ListChecks, CheckCircle2, Plus, LayoutList, Columns3, Trash2, Pencil, Users, UserCheck, Eye } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { useTasks } from "@/lib/useTasks";
-import { TaskItem } from "@/components/TaskItem";
+import { Avatar, TaskItem, memberName } from "@/components/TaskItem";
 import { TaskDetail } from "@/components/TaskDetail";
 import { Empty, Modal, PageHeader, Segmented, Spinner } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
-import { AREAS, addDays, areasFor, cn, friendlyDate, today } from "@/lib/utils";
-import { pushUndo } from "@/lib/undo";
+import { AREAS, addDays, areasFor, cn, friendlyDate, lateDays, today } from "@/lib/utils";
+import { notify, pushUndo } from "@/lib/undo";
+import { permError } from "@/lib/perms";
 import type { Area, Task, TaskList } from "@/lib/types";
 
-type View = "inbox" | "today" | "overdue" | "upcoming" | "meetings" | "all" | "done" | `list:${string}`;
+type View = "mine" | "following" | "inbox" | "today" | "upcoming" | "meetings" | "all" | "done" | `list:${string}`;
 const COLORS = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#16a34a", "#b45309", "#475569"];
 
 export default function TasksPage() {
-  const { ws, lists, members, canEdit, tasksVersion, reloadLists, setQuickAddOpen, setWsId, workspaces } = useApp();
-  const { tasks, loading, update, remove, add } = useTasks(ws?.id, tasksVersion);
+  const { ws, lists, members, canEdit, tasksVersion, reloadLists, setQuickAddOpen, setWsId, workspaces, userId, can } = useApp();
+  const { tasks, loading, update, remove, add, people, reads, markRead, setTaskPeople } = useTasks(ws?.id, tasksVersion);
+  const shared = !!ws && !ws.is_personal;
   const [view, setView] = useState<View>("today");
+  const [who, setWho] = useState<string | null>(null);
+  useEffect(() => { setView(shared ? "mine" : "today"); setWho(null); }, [ws?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setMode] = useState<"list" | "board">("list");
   const [area, setArea] = useState<Area | "all">("all");
-  // فلتر القروب / العميل (= القائمة): "all" الكل، "none" بدون قروب، أو id القائمة
-  const [grp, setGrp] = useState<string>("all");
   const [open, setOpen] = useState<Task | null>(null);
   const [inline, setInline] = useState("");
   const [listModal, setListModal] = useState<TaskList | "new" | null>(null);
@@ -44,27 +46,36 @@ export default function TasksPage() {
   const t0 = today();
   const allowed = areasFor(ws?.kind);
   const roots = tasks.filter((t) => !t.parent_id);
+  const isA = (t: Task, u: string) => people.some((p) => p.task_id === t.id && p.user_id === u && p.kind === "assignee");
+  const assigneesOf = (t: Task) => people.filter((p) => p.task_id === t.id && p.kind === "assignee").map((p) => p.user_id);
+  const myTasks = tasks.filter((t) => t.status !== "done" && isA(t, userId));
+  const following = tasks.filter((t) => t.status !== "done" && (
+    people.some((p) => p.task_id === t.id && p.user_id === userId && p.kind === "follower")
+    || (t.created_by === userId && assigneesOf(t).some((u) => u !== userId))));
+  const unread = (t: Task) => !!t.last_comment_at && t.last_comment_at > (reads[t.id] ?? "");
+  const rank = (t: Task) => { const l = lateDays(t.due_date, t.status); return l > 10 ? 0 : l > 0 ? 1 : t.priority >= 3 ? 2 : t.due_date && t.due_date <= addDays(t0, 2) ? 3 : 4; };
+  const byRank = (a: Task, b: Task) => rank(a) - rank(b) || (a.due_date ?? "9").localeCompare(b.due_date ?? "9") || b.priority - a.priority;
   const filtered = useMemo(() => {
     let r = roots;
     if (area !== "all") r = r.filter((t) => t.area === area);
-    if (grp !== "all" && !view.startsWith("list:")) r = r.filter((t) => (grp === "none" ? !t.list_id : t.list_id === grp));
     if (mode === "board") return view.startsWith("list:") ? r.filter((t) => t.list_id === view.slice(5)) : r.filter((t) => t.status !== "done" || (t.completed_at ?? "") > addDays(t0, -7));
     switch (view) {
+      case "mine": return myTasks.filter((t) => area === "all" || t.area === area).sort(byRank);
+      case "following": return following.filter((t) => (area === "all" || t.area === area) && (!who || isA(t, who))).sort(byRank);
       case "inbox": return r.filter((t) => !t.list_id && t.status !== "done");
       case "today": return r.filter((t) => t.status !== "done" && t.due_date && t.due_date <= t0);
-      case "overdue": return r.filter((t) => t.status !== "done" && t.due_date && t.due_date < t0).sort((a, b) => a.due_date!.localeCompare(b.due_date!) || b.priority - a.priority);
       case "upcoming": return r.filter((t) => t.status !== "done" && t.due_date && t.due_date > t0).sort((a, b) => a.due_date!.localeCompare(b.due_date!));
       case "meetings": return r.filter((t) => t.kind === "meeting" && t.status !== "done").sort((a, b) => `${a.due_date ?? "9"} ${a.due_time ?? ""}`.localeCompare(`${b.due_date ?? "9"} ${b.due_time ?? ""}`));
       case "all": return r.filter((t) => t.status !== "done");
       case "done": return r.filter((t) => t.status === "done").sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
       default: return r.filter((t) => t.list_id === view.slice(5));
     }
-  }, [roots, view, area, grp, mode, t0]);
+  }, [roots, view, area, mode, t0, people, who, tasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = {
+    mine: myTasks.length, following: following.length,
     inbox: roots.filter((t) => !t.list_id && t.status !== "done").length,
     today: roots.filter((t) => t.status !== "done" && t.due_date && t.due_date <= t0).length,
-    overdue: roots.filter((t) => t.status !== "done" && t.due_date && t.due_date < t0).length,
     upcoming: roots.filter((t) => t.status !== "done" && t.due_date && t.due_date > t0).length,
     all: roots.filter((t) => t.status !== "done").length,
     meetings: roots.filter((t) => t.kind === "meeting" && t.status !== "done").length,
@@ -83,12 +94,18 @@ export default function TasksPage() {
 
   const addInline = async () => {
     if (!ws || !inline.trim()) return;
-    const listId = view.startsWith("list:") ? view.slice(5) : grp !== "all" && grp !== "none" ? grp : null;
-    const due = view === "today" || view === "overdue" ? t0 : view === "upcoming" ? addDays(t0, 1) : null;
+    const listId = view.startsWith("list:") ? view.slice(5) : null;
+    const due = view === "today" ? t0 : view === "upcoming" ? addDays(t0, 1) : null;
     const { data } = await supabase().from("tasks").insert({
       workspace_id: ws.id, title: inline.trim(), list_id: listId, due_date: due, area: area === "all" ? allowed[0] : area, position: Date.now(),
     }).select().single();
-    if (data) add(data);
+    if (data) {
+      add(data);
+      if (view === "mine") {
+        await supabase().rpc("set_task_people", { p_task: data.id, p_assignees: [userId], p_followers: [], p_reason: null });
+        setTaskPeople(data.id, [{ task_id: data.id, user_id: userId, kind: "assignee", workspace_id: data.workspace_id, added_at: new Date().toISOString() }]);
+      }
+    }
     setInline("");
   };
 
@@ -113,27 +130,37 @@ export default function TasksPage() {
     const prev = { status: t.status, completed_at: t.completed_at };
     const p = { status, completed_at: status === "done" ? new Date().toISOString() : null };
     update(id, p);
-    await supabase().from("tasks").update(p).eq("id", id);
-    const label = status === "done" ? "منجزة" : status === "doing" ? "قيد العمل" : "للتنفيذ";
+    const { data: row, error } = await supabase().from("tasks").update(p).eq("id", id).select("status").maybeSingle();
+    if (error) { update(id, prev); notify(permError(error.message)); return; }
+    if (row && row.status !== status) update(id, { status: row.status, completed_at: null });
+    const label = status === "done" ? "منجزة" : status === "doing" ? "قيد العمل" : status === "review" ? "ينتظر إقفال" : "للتنفيذ";
     pushUndo(`نقلت «${t.title}» إلى ${label}`, async () => { await supabase().from("tasks").update(prev).eq("id", id); },
       status === "done" ? { title: t.title, recurring: false, next: null } : undefined);
   };
 
-  const currentTitle = view === "inbox" ? "صندوق الوارد" : view === "today" ? "اليوم" : view === "overdue" ? "المتأخرة" : view === "upcoming" ? "القادمة" : view === "meetings" ? "الاجتماعات" : view === "all" ? "كل المهام" : view === "done" ? "المنجزة" : lists.find((l) => `list:${l.id}` === view)?.name ?? "";
+  const currentTitle = view === "mine" ? "مهامي" : view === "following" ? "متابعاتي" : view === "inbox" ? "صندوق الوارد" : view === "today" ? "اليوم" : view === "upcoming" ? "القادمة" : view === "meetings" ? "الاجتماعات" : view === "all" ? "كل المهام" : view === "done" ? "المنجزة" : lists.find((l) => `list:${l.id}` === view)?.name ?? "";
 
   // تجميع القائمة
   const groups: { key: string; label: string; items: Task[] }[] = useMemo(() => {
+    if (view === "mine") {
+      const g = (k: number) => filtered.filter((t) => rank(t) === k);
+      return [
+        { key: "0", label: "⛔ متجاوزة (أكثر من 10 أيام)", items: g(0) }, { key: "1", label: "متأخرة", items: g(1) },
+        { key: "2", label: "🔴 عاجل", items: g(2) }, { key: "3", label: "مهلتها قريبة", items: g(3) }, { key: "4", label: "الباقي", items: g(4) },
+      ].filter((x) => x.items.length);
+    }
+    if (view === "following") {
+      return [
+        { key: "n", label: "🙋 يحتاجون منك رد", items: filtered.filter((t) => t.needs_follower) },
+        { key: "r", label: "⏳ خلّصوها وتنتظر إقفالك", items: filtered.filter((t) => !t.needs_follower && t.status === "review") },
+        { key: "s", label: "🔕 ما ردّوا للحين", items: filtered.filter((t) => !t.needs_follower && t.status === "todo" && !t.replied_at && !(t.comment_count ?? 0)) },
+        { key: "w", label: "🔧 شغّالين عليها", items: filtered.filter((t) => !t.needs_follower && t.status !== "review" && !(t.status === "todo" && !t.replied_at && !(t.comment_count ?? 0))) },
+      ].filter((x) => x.items.length);
+    }
     if (view === "upcoming" || view === "meetings") {
       const m = new Map<string, Task[]>();
       filtered.forEach((t) => { const k = t.due_date ?? ""; m.set(k, [...(m.get(k) ?? []), t]); });
       return [...m.entries()].map(([k, v]) => ({ key: k || "none", label: k ? friendlyDate(k) : "بدون موعد", items: v }));
-    }
-    if (view === "overdue") {
-      // المتأخرة مقسّمة حسب القروب / العميل
-      const m = new Map<string, Task[]>();
-      filtered.forEach((t) => { const k = t.list_id ?? ""; m.set(k, [...(m.get(k) ?? []), t]); });
-      return [...m.entries()].map(([k, v]) => ({ key: k || "none", label: lists.find((l) => l.id === k)?.name ?? "بدون قروب", items: v }))
-        .sort((a, b) => b.items.length - a.items.length);
     }
     if (view === "today") {
       const over = filtered.filter((t) => t.due_date! < t0);
@@ -147,7 +174,7 @@ export default function TasksPage() {
       ].filter((g) => g.items.length);
     }
     return [{ key: "x", label: "", items: filtered }];
-  }, [filtered, view, t0, lists]);
+  }, [filtered, view, t0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -161,18 +188,27 @@ export default function TasksPage() {
       <div className="grid lg:grid-cols-[220px_1fr] gap-6">
         {/* القوائم */}
         <div className="flex lg:flex-col gap-1 overflow-x-auto no-scrollbar lg:overflow-visible -mx-4 px-4 lg:mx-0 lg:px-0 pb-2 lg:pb-0">
+          {(shared ? ([
+            ["mine", "مهامي", UserCheck, counts.mine],
+            ["following", "متابعاتي", Eye, counts.following],
+          ] as const) : []).map(([v, l, Icon, c]) => (
+            <button key={v} onClick={() => setView(v)} className={cn("shrink-0 flex items-center gap-2.5 rounded-xl px-3 h-9 text-sm transition", view === v ? "bg-surface shadow-soft border border-line font-semibold" : "text-ink/70 hover:bg-ink/5")}>
+              <Icon size={16} className={view === v ? "text-brand" : ""} /> {l}
+              {c > 0 && <span className="mr-auto text-xs font-semibold text-brand">{c}</span>}
+            </button>
+          ))}
+          {shared && <div className="hidden lg:block h-px bg-line my-2" />}
           {([
             ["inbox", "صندوق الوارد", Inbox, counts.inbox],
             ["today", "اليوم", Sun, counts.today],
-            ["overdue", "المتأخرة", AlarmClock, counts.overdue],
             ["upcoming", "القادمة", CalendarRange, counts.upcoming],
             ["meetings", "الاجتماعات", Users, counts.meetings],
             ["all", "الكل", ListChecks, counts.all],
             ["done", "المنجزة", CheckCircle2, 0],
           ] as const).map(([v, l, Icon, c]) => (
             <button key={v} onClick={() => setView(v)} className={cn("shrink-0 flex items-center gap-2.5 rounded-xl px-3 h-9 text-sm transition", view === v ? "bg-surface shadow-soft border border-line font-semibold" : "text-ink/70 hover:bg-ink/5")}>
-              <Icon size={16} className={view === v ? (v === "overdue" ? "text-red-600" : "text-brand") : v === "overdue" && c > 0 ? "text-red-600" : ""} /> {l}
-              {c > 0 && <span className={cn("mr-auto text-xs", v === "overdue" ? "text-red-600 font-semibold" : "text-muted")}>{c}</span>}
+              <Icon size={16} className={view === v ? "text-brand" : ""} /> {l}
+              {c > 0 && <span className="mr-auto text-xs text-muted">{c}</span>}
             </button>
           ))}
           <div className="hidden lg:flex items-center justify-between px-3 mt-4 mb-1">
@@ -206,32 +242,23 @@ export default function TasksPage() {
             ))}
           </div>
 
-          {/* فلتر القروب / العميل */}
-          {!view.startsWith("list:") && lists.length > 0 && (() => {
-            const base = roots.filter((t) => t.status !== "done" && (area === "all" || t.area === area)
-              && (view !== "overdue" || (t.due_date && t.due_date < t0)) && (view !== "today" || (t.due_date && t.due_date <= t0)));
-            const n = (id: string | null) => base.filter((t) => (t.list_id ?? null) === id).length;
-            const none = n(null);
-            return (
-              <div className="flex gap-1.5 mb-4 overflow-x-auto no-scrollbar -mx-4 px-4 lg:mx-0 lg:px-0 lg:flex-wrap">
-                <span className="shrink-0 self-center text-[11px] font-semibold text-muted ml-1">القروب / العميل:</span>
-                <button onClick={() => setGrp("all")} className={cn("shrink-0 chip h-7 px-3 text-xs border", grp === "all" ? "bg-ink text-bg border-transparent" : "border-line text-muted")}>الكل</button>
-                {lists.map((l) => (
-                  <button key={l.id} onClick={() => setGrp(grp === l.id ? "all" : l.id)} className={cn("shrink-0 chip h-7 px-3 text-xs border", grp === l.id ? "text-white border-transparent" : "border-line text-ink/70")}
-                    style={grp === l.id ? { background: l.color } : {}}>
-                    <span className="h-2 w-2 rounded-full" style={{ background: grp === l.id ? "#fff" : l.color }} /> {l.name}
-                    {n(l.id) > 0 && <span className="opacity-70">{n(l.id)}</span>}
-                  </button>
-                ))}
-                {none > 0 && <button onClick={() => setGrp(grp === "none" ? "all" : "none")} className={cn("shrink-0 chip h-7 px-3 text-xs border", grp === "none" ? "bg-ink text-bg border-transparent" : "border-line text-muted")}>بدون قروب <span className="opacity-70">{none}</span></button>}
-              </div>
-            );
-          })()}
+          {view === "following" && (
+            <div className="flex flex-wrap gap-1.5 mb-4">
+              <button onClick={() => setWho(null)} className={cn("chip h-8 px-3 text-xs border", !who ? "bg-ink text-bg border-transparent" : "border-line text-muted")}>كل الموظفين</button>
+              {members.filter((m) => following.some((t) => isA(t, m.user_id))).map((m) => (
+                <button key={m.user_id} onClick={() => setWho(who === m.user_id ? null : m.user_id)}
+                  className={cn("chip h-8 pr-1 pl-3 text-xs border gap-1.5", who === m.user_id ? "bg-ink text-bg border-transparent" : "border-line text-muted")}>
+                  <Avatar size={22} name={memberName(members, m.user_id)} /> {memberName(members, m.user_id)}
+                  <span className="opacity-70">{following.filter((t) => isA(t, m.user_id)).length}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {loading ? <Spinner /> : mode === "list" ? (
             <div className="card p-2">
               <h2 className="px-3 pt-2 pb-1 font-semibold">{currentTitle}</h2>
-              {canEdit && view !== "done" && (
+              {canEdit && can("tasks.create") && view !== "done" && view !== "following" && (
                 <div className="flex items-center gap-3 px-3 py-2 border-b border-line mb-1">
                   <Plus size={18} className="text-brand" />
                   <input value={inline} onChange={(e) => setInline(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addInline()}
@@ -239,19 +266,22 @@ export default function TasksPage() {
                 </div>
               )}
               {groups.length === 0 || filtered.length === 0 ? (
-                <Empty icon={view === "today" ? "🌤️" : view === "overdue" ? "👏" : "✨"} title={view === "today" ? "يومك فاضي" : view === "overdue" ? "ما عندك شي متأخر" : "ما فيه مهام هنا"} hint={view === "today" ? "استمتع، أو أضف شي تنجزه" : undefined} />
+                <Empty icon={view === "today" ? "🌤️" : "✨"} title={view === "today" ? "يومك فاضي" : "ما فيه مهام هنا"} hint={view === "today" ? "استمتع، أو أضف شي تنجزه" : undefined} />
               ) : groups.map((g) => (
                 <div key={g.key} className="mb-2">
-                  {g.label && <p className={cn("px-3 pt-3 pb-1 text-xs font-semibold", g.label === "متأخرة" || view === "overdue" ? "text-red-600" : "text-muted")}>{g.label} · {g.items.length}</p>}
+                  {g.label && <p className={cn("px-3 pt-3 pb-1 text-xs font-semibold", g.label === "متأخرة" ? "text-red-600" : "text-muted")}>{g.label} · {g.items.length}</p>}
                   {g.items.map((t) => (
-                    <TaskItem key={t.id} task={t} members={members} canEdit={canEdit} onChange={update} onOpen={setOpen} subCount={subCount(t.id)} showArea={area === "all" && allowed.length > 1} group={grp === "all" && view !== "overdue" && !view.startsWith("list:") ? lists.find((l) => l.id === t.list_id) : null} />
+                    <TaskItem key={t.id} task={t} members={members} canEdit={canEdit} onChange={update} onOpen={setOpen} subCount={subCount(t.id)} showArea={area === "all" && allowed.length > 1}
+                      people={people} unread={unread(t)} showParent={view === "mine" || view === "following"} />
                   ))}
                 </div>
               ))}
             </div>
           ) : (
-            <div className="grid md:grid-cols-3 gap-4">
-              {([["todo", "للتنفيذ", "#64748b"], ["doing", "قيد العمل", "#f59e0b"], ["done", "منجزة", "#16a34a"]] as const).map(([s, l, c]) => {
+            <div className={cn("grid gap-4", shared ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3")}>
+              {(shared
+                ? ([["todo", "للتنفيذ", "#64748b"], ["doing", "قيد العمل", "#0ea5e9"], ["review", "ينتظر إقفال", "#f59e0b"], ["done", "مقفلة", "#16a34a"]] as const)
+                : ([["todo", "للتنفيذ", "#64748b"], ["doing", "قيد العمل", "#f59e0b"], ["done", "منجزة", "#16a34a"]] as const)).map(([s, l, c]) => {
                 const col = filtered.filter((t) => t.status === s);
                 return (
                   <div key={s} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (dragId && canEdit) moveStatus(dragId, s); setDragId(null); }}
@@ -265,7 +295,7 @@ export default function TasksPage() {
                       {col.map((t) => (
                         <div key={t.id} draggable={canEdit} onDragStart={() => setDragId(t.id)}
                           className={cn("card p-0 cursor-grab active:cursor-grabbing", dragId === t.id && "opacity-50")}>
-                          <TaskItem task={t} members={members} canEdit={canEdit} onChange={update} onOpen={setOpen} subCount={subCount(t.id)} showArea={allowed.length > 1} />
+                          <TaskItem task={t} members={members} canEdit={canEdit} onChange={update} onOpen={setOpen} subCount={subCount(t.id)} showArea={allowed.length > 1} people={people} unread={unread(t)} />
                         </div>
                       ))}
                     </div>
@@ -278,7 +308,9 @@ export default function TasksPage() {
       </div>
 
       <TaskDetail task={open ? tasks.find((t) => t.id === open.id) ?? null : null} onClose={() => setOpen(null)}
-        onChange={update} onDelete={remove} lists={lists} members={members} canEdit={canEdit} allTasks={tasks} onAdd={add} kind={ws?.kind} />
+        onChange={update} onDelete={remove} lists={lists} members={members} canEdit={canEdit} allTasks={tasks} onAdd={add} kind={ws?.kind}
+        people={people} setTaskPeople={setTaskPeople} onOpenTask={setOpen} markRead={markRead}
+        unread={open ? unread(tasks.find((t) => t.id === open.id) ?? open) : false} />
 
       <ListModal value={listModal} onClose={() => setListModal(null)} wsId={ws?.id} onSaved={async () => { await reloadLists(); setListModal(null); }}
         onDeleted={async () => { await reloadLists(); setListModal(null); setView("all"); }} count={lists.length} />
