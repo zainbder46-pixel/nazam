@@ -30,7 +30,8 @@ export const PERM_GROUPS: { title: string; icon: string; items: { k: string; l: 
   },
   {
     title: "الأقسام", icon: "🗂️", items: [
-      { k: "lists.manage", l: "يضيف ويعدّل قوائم المهام" },
+      { k: "lists.manage", l: "يضيف ويعدّل أقسام المهام" },
+      { k: "clients.manage", l: "يضيف ويعدّل العملاء" },
       { k: "pages.view", l: "يشوف الصفحات" },
       { k: "pages.edit", l: "يكتب ويعدّل الصفحات" },
       { k: "finance.view", l: "يشوف مالية المساحة" },

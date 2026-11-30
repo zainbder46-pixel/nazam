@@ -28,6 +28,8 @@ export type Invite = {
   workspace?: Pick<Workspace, "name" | "icon">;
 };
 
+export type Client = { id: string; workspace_id: string; name: string; parent_id: string | null; color: string; position: number; archived: boolean };
+
 export type TaskList = { id: string; workspace_id: string; name: string; color: string; position: number };
 
 export type Area = "life" | "work" | "faith" | "finance" | "study" | "health";
@@ -42,6 +44,7 @@ export type Task = {
   kind?: "task" | "meeting"; location?: string | null; end_time?: string | null; remind_before?: number | null;
   parent_title?: string | null; comment_count?: number; file_count?: number; last_comment_at?: string | null;
   replied_at?: string | null; needs_follower?: boolean; change_reason?: string | null;
+  client_id?: string | null; delivered_at?: string | null; approved_by?: string | null;
 };
 
 export type Attendee = { task_id: string; user_id: string; workspace_id: string; response: "invited" | "yes" | "no" | "maybe" };
