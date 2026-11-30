@@ -363,9 +363,11 @@ export function CommandCenter() {
           {/* الأسبوع */}
           <section className="card p-4">
             <h2 className="font-semibold mb-3">🗓️ مهل الأسبوع</h2>
+            {!week.some((d) => dayTasks(d).length) && <p className="text-sm text-muted">ما فيه مهل خلال الأسبوع الجاي</p>}
             <div className="space-y-2.5">
               {week.map((d, i) => {
                 const list = dayTasks(d);
+                if (!list.length) return null;
                 const label = i === 0 ? "اليوم" : i === 1 ? "بكرة" : new Intl.DateTimeFormat("ar-SA-u-nu-latn", { weekday: "long" }).format(parseYmd(d));
                 return (
                   <div key={d} className="flex gap-3">
