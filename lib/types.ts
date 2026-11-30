@@ -11,6 +11,7 @@ export type Profile = {
   city: string; quran_daily_goal: number; currency: string;
   save_fixed_pct?: number; save_var_pct?: number;
   notify_email?: boolean;
+  can_create_spaces?: boolean;
 };
 
 export type Member = { workspace_id: string; user_id: string; role: Role; role_id?: string | null; perms?: Record<string, boolean>; title?: string | null; profile?: Profile };
