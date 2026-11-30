@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { sendPush, type PushSub } from "@/lib/webpush";
 import { PRAYERS, prayerTimes } from "@/lib/prayer";
+import { assignedEmail, emailReady, sendEmail, type AssignedMail } from "@/lib/email";
 
 // تشتغل كل دقيقة من Supabase (pg_cron) — ترسل تذكير المهام، أوقات الصلاة، وأحداث المساحات المشتركة
 export const dynamic = "force-dynamic";
@@ -17,8 +18,19 @@ export async function GET(req: Request) {
 
   const { data: c, error } = await sb.rpc("push_candidates", { p_secret: s });
   if (error || !c) return new Response("forbidden", { status: 403 });
+  // ✉️ إيميلات الإسناد الجديد
+  let mailed = 0;
+  if (emailReady()) {
+    const { data: mails } = await sb.rpc("email_take", { p_secret: s });
+    const site = new URL(req.url).origin;
+    await Promise.all(((mails ?? []) as AssignedMail[]).map(async (m) => {
+      const { subject, html } = assignedEmail(m, site);
+      try { if (await sendEmail(m.to, subject, html)) mailed++; } catch {}
+    }));
+  }
+
   const subs = c.subs as Sub[];
-  if (!subs.length) return Response.json({ sent: 0 });
+  if (!subs.length) return Response.json({ sent: 0, mailed });
 
   const now = new Date();
   const msgs: Msg[] = [];
@@ -71,5 +83,5 @@ export async function GET(req: Request) {
       else if (st < 300) sent++;
     } catch {}
   })));
-  return Response.json({ sent, candidates: out.length });
+  return Response.json({ sent, candidates: out.length, mailed });
 }
