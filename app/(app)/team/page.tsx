@@ -18,13 +18,23 @@ export default function TeamPage() {
   const [tab, setTab] = useState<"members" | "roles">("members");
   if (!ws) return null;
   if (ws.is_personal) return <Empty icon="👥" title="الفريق والصلاحيات لمساحات العمل" hint="«حياتي» خاصة فيك. بدّل لمساحة مشتركة أو سو مساحة جديدة من «المساحات»" />;
-  const manage = can("permissions.manage");
+  const owner = ws.role === "owner";
+  const manage = owner;
+
+  // غير المالك: الأسماء والإيميلات فقط (ومن عنده صلاحية الدعوة يقدر يدعو)
+  if (!owner) return (
+    <div>
+      <PageHeader title="الفريق" subtitle={`${ws.icon} ${ws.name} · ${members.length} عضو`} />
+      {can("members.invite")
+        ? <Members members={members} roles={roles} manage={false} canInvite canRemove={false} userId={userId} wsId={ws.id} wsName={ws.name} reload={reloadMembers} simple />
+        : <Directory members={members} userId={userId} />}
+    </div>
+  );
 
   return (
     <div>
       <PageHeader title="الفريق والصلاحيات" subtitle={`${ws.icon} ${ws.name} · ${members.length} عضو · 👥 مساحة مشتركة`}
         actions={<Segmented value={tab} onChange={setTab} options={[{ value: "members", label: "الأعضاء" }, { value: "roles", label: "الأدوار والصلاحيات" }]} />} />
-      {!manage && <p className="card px-4 py-3 mb-5 text-sm text-muted">👀 تقدر تشوف الفريق وصلاحياتهم، والتعديل لمالك المساحة أو من عنده صلاحية «يعدّل الأدوار والصلاحيات»</p>}
       {tab === "members"
         ? <Members members={members} roles={roles} manage={manage} canInvite={can("members.invite")} canRemove={can("members.manage")} userId={userId} wsId={ws.id} wsName={ws.name} reload={reloadMembers} />
         : <Roles roles={roles} members={members} manage={manage} wsId={ws.id} reload={reloadMembers} />}
@@ -32,9 +42,26 @@ export default function TeamPage() {
   );
 }
 
+/* ---------------- دليل الفريق (للموظفين) ---------------- */
+function Directory({ members, userId }: { members: Member[]; userId: string }) {
+  return (
+    <section className="card p-2">
+      {members.map((m) => (
+        <div key={m.user_id} className="flex items-center gap-3 px-3 py-2.5">
+          <Avatar name={memberName(members, m.user_id)} size={34} />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold truncate">{memberName(members, m.user_id)}{m.user_id === userId ? " (أنت)" : ""}</p>
+            <p className="text-xs text-muted truncate" dir="ltr" style={{ textAlign: "right" }}>{m.profile?.email}</p>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /* ---------------- الأعضاء ---------------- */
-function Members({ members, roles, manage, canInvite, canRemove, userId, wsId, wsName, reload }: {
-  members: Member[]; roles: WsRole[]; manage: boolean; canInvite: boolean; canRemove: boolean; userId: string; wsId: string; wsName: string; reload: () => Promise<void>;
+function Members({ members, roles, manage, canInvite, canRemove, userId, wsId, wsName, reload, simple }: {
+  members: Member[]; roles: WsRole[]; manage: boolean; canInvite: boolean; canRemove: boolean; userId: string; wsId: string; wsName: string; reload: () => Promise<void>; simple?: boolean;
 }) {
   const [sent, setSent] = useState<Invite[]>([]);
   const [email, setEmail] = useState("");
@@ -54,7 +81,7 @@ function Members({ members, roles, manage, canInvite, canRemove, userId, wsId, w
     setEmail(""); loadInv();
   };
   const copyLink = async () => {
-    const text = `انضم لفريق "${wsName}" في نظام 👇\n${location.origin}/login\nسجّل بنفس الإيميل اللي دعوتك فيه، وبتلقى الدعوة في صفحة المساحات.`;
+    const text = `انضم لفريق "${wsName}" في نظام 👇\n${location.origin}/login\nسجّل بنفس الإيميل اللي دعوتك فيه، وبتدخل على مساحة الفريق مباشرة.`;
     await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000);
   };
   const upd = async (m: Member, p: Partial<Member>) => {
@@ -77,9 +104,9 @@ function Members({ members, roles, manage, canInvite, canRemove, userId, wsId, w
           <div className="flex flex-wrap gap-2">
             <div className="relative flex-1 min-w-[200px]"><Mail size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
               <input className="input pr-9" dir="ltr" type="email" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && invite()} /></div>
-            <select className="input w-auto" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+            {!simple && <select className="input w-auto" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
+            </select>}
             <button className="btn-primary" onClick={invite}>دعوة</button>
           </div>
           {sent.length > 0 && (
@@ -111,9 +138,9 @@ function Members({ members, roles, manage, canInvite, canRemove, userId, wsId, w
                 {editable ? (
                   <input className="text-xs text-muted bg-transparent outline-none w-full placeholder:text-muted/60" placeholder="المسمى الوظيفي، مثال: مسؤول تسويق" defaultValue={m.title ?? ""}
                     onBlur={(e) => e.target.value !== (m.title ?? "") && upd(m, { title: e.target.value || null })} />
-                ) : <p className="text-xs text-muted">{m.title || <span dir="ltr">{m.profile?.email}</span>}</p>}
+                ) : <p className="text-xs text-muted">{simple ? <span dir="ltr">{m.profile?.email}</span> : m.title || <span dir="ltr">{m.profile?.email}</span>}</p>}
               </div>
-              {m.role === "owner" ? <span className="chip bg-gold/15 text-gold"><Crown size={11} /> المالك · كل الصلاحيات</span> : (
+              {simple ? null : m.role === "owner" ? <span className="chip bg-gold/15 text-gold"><Crown size={11} /> المالك · كل الصلاحيات</span> : (
                 <div className="flex items-center gap-1.5">
                   {editable ? (
                     <select className="input h-9 w-auto text-sm" value={m.role_id ?? ""} onChange={(e) => upd(m, { role_id: e.target.value || null })}>
