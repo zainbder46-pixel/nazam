@@ -48,7 +48,7 @@ export default function LoginPage() {
           </div>
 
           <h2 className="text-2xl font-bold mb-1">{mode === "in" ? "أهلًا بعودتك" : "أنشئ حسابك"}</h2>
-          <p className="text-sm text-muted mb-6">{mode === "in" ? "سجّل دخولك وكمّل من حيث وقفت" : "دقيقة وحدة وتبدأ"}</p>
+          <p className="text-sm text-muted mb-6">{mode === "in" ? "سجّل دخولك وكمّل من حيث وقفت" : "سجّل بنفس الإيميل اللي وصلتك عليه الدعوة"}</p>
 
           <form onSubmit={submit} className="space-y-3">
             {mode === "up" && (
