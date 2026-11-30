@@ -236,7 +236,7 @@ export default function TasksPage() {
           ))}
           <div className="hidden lg:flex items-center justify-between px-3 mt-4 mb-1">
             <span className="text-[11px] font-semibold text-muted">{shared ? "الأقسام" : "القوائم"}</span>
-            {canEdit && <button className="icon-btn h-6 w-6" onClick={() => setListModal("new")}><Plus size={14} /></button>}
+            {canEdit && can("lists.manage") && <button className="icon-btn h-6 w-6" onClick={() => setListModal("new")}><Plus size={14} /></button>}
           </div>
           {lists.map((l) => (
             <div key={l.id} className={cn("group shrink-0 flex items-center rounded-xl transition", view === `list:${l.id}` ? "bg-surface shadow-soft border border-line" : "hover:bg-ink/5")}>
@@ -244,7 +244,7 @@ export default function TasksPage() {
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: l.color }} /> <span className="truncate">{l.name}</span>
                 <span className="mr-auto text-xs text-muted lg:group-hover:hidden">{roots.filter((t) => t.list_id === l.id && t.status !== "done").length || ""}</span>
               </button>
-              {canEdit && (
+              {canEdit && can("lists.manage") && (
                 <span className={cn("flex items-center pl-1", view === `list:${l.id}` ? "flex" : "hidden lg:group-hover:flex")}>
                   <button title="تعديل" onClick={() => setListModal(l)} className="icon-btn h-7 w-7"><Pencil size={13} /></button>
                   <button title="حذف" onClick={() => deleteList(l)} className="icon-btn h-7 w-7 hover:text-red-600"><Trash2 size={13} /></button>
@@ -252,7 +252,7 @@ export default function TasksPage() {
               )}
             </div>
           ))}
-          {canEdit && <button className="lg:hidden shrink-0 btn-ghost h-9" onClick={() => setListModal("new")}><Plus size={14} /> {shared ? "قسم" : "قائمة"}</button>}
+          {canEdit && can("lists.manage") && <button className="lg:hidden shrink-0 btn-ghost h-9" onClick={() => setListModal("new")}><Plus size={14} /> {shared ? "قسم" : "قائمة"}</button>}
 
           {shared && (clients.length > 0 || can("clients.manage")) && (
             <>
