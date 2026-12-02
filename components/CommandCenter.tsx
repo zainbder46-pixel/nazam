@@ -325,7 +325,8 @@ export function CommandCenter() {
             const late = hire.filter((c) => nextAction(c)?.late);
             const day = new Date().toDateString();
             const todayI = hire.filter((c) => (c.stage === "interview" && c.interview_at && new Date(c.interview_at).toDateString() === day)
-              || (c.stage === "onsite" && c.onsite_at && new Date(c.onsite_at).toDateString() === day));
+              || (c.stage === "onsite" && c.onsite_at && new Date(c.onsite_at).toDateString() === day)
+              || (c.stage === "partner" && c.partner_at && new Date(c.partner_at).toDateString() === day));
             return (
               <Link href="/hiring" className="card p-4 block hover:border-brand/40">
                 <div className="flex items-center justify-between">
@@ -339,7 +340,7 @@ export function CommandCenter() {
                   {hire.some((c) => c.stage === "offer") && <span className="chip bg-amber-500/10 text-amber-700">📨 {hire.filter((c) => c.stage === "offer").length} عرض ينتظر رد</span>}
                 </div>
                 {todayI.slice(0, 3).map((c) => (
-                  <p key={c.id} className="text-xs text-muted mt-2 truncate">🎥 {c.name} · {fmtWhen((c.stage === "onsite" ? c.onsite_at : c.interview_at)!)}</p>
+                  <p key={c.id} className="text-xs text-muted mt-2 truncate">🎥 {c.name} · {fmtWhen((c.stage === "onsite" ? c.onsite_at : c.stage === "partner" ? c.partner_at : c.interview_at)!)}</p>
                 ))}
               </Link>
             );
