@@ -50,7 +50,7 @@ export function flushQueue() {
   return flushing;
 }
 
-const CORE = ["/", "/tasks", "/report", "/team", "/finance", "/pages", "/faith", "/spaces", "/chat", "/q"];
+const CORE = ["/", "/tasks", "/hiring", "/report", "/team", "/finance", "/pages", "/faith", "/spaces", "/chat", "/q"];
 
 /** يسجّل عامل الخدمة، يجهز الصفحات للشغل بدون نت، ويزامن أول ما يرجع النت */
 export function useOffline() {
