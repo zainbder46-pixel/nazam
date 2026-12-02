@@ -1,7 +1,7 @@
 // منطق التوظيف: المراحل، الإجراء الجاي على كل متقدم، قوالب الرسائل، ورابط التقويم
 
-export type HireStage = "new" | "screen_sent" | "screened" | "scheduling" | "interview" | "interviewed" | "onsite" | "offer" | "closed";
-export type HireOutcome = "hired" | "rejected" | "withdrew" | "no_reply";
+export type HireStage = "new" | "screen_sent" | "screened" | "scheduling" | "interview" | "interviewed" | "onsite" | "partner" | "offer" | "closed";
+export type HireOutcome = "hired" | "reserve" | "rejected" | "withdrew" | "no_reply";
 
 export type HireJob = {
   id: string; workspace_id: string; client_id: string | null; title: string; needed: number;
@@ -9,11 +9,19 @@ export type HireJob = {
 };
 export type Candidate = {
   id: string; workspace_id: string; job_id: string | null; name: string; phone: string | null; email: string | null;
-  stage: HireStage; outcome: HireOutcome | null; outcome_reason: string | null; decision: "accepted" | "rejected" | "onsite" | null;
+  stage: HireStage; outcome: HireOutcome | null; outcome_reason: string | null; decision: HireDecision | null;
   cv_url: string | null; screen_url: string | null; eval_url: string | null;
-  interview_at: string | null; interview_url: string | null; onsite_at: string | null;
+  interview_at: string | null; interview_url: string | null; onsite_at: string | null; partner_at: string | null;
   notes: string | null; stage_at: string; created_at: string;
 };
+export type HireDecision = "accepted" | "partner" | "onsite" | "reserve" | "rejected";
+export const DECISIONS: { value: HireDecision; label: string }[] = [
+  { value: "accepted", label: "✅ مقبول" },
+  { value: "partner", label: "🤝 يوصى بمقابلة الشريك" },
+  { value: "onsite", label: "🏢 يحتاج حضورية" },
+  { value: "reserve", label: "🗂️ يرشح للاحتياط" },
+  { value: "rejected", label: "✖️ مرفوض" },
+];
 export type HireLink = { id: string; workspace_id: string; title: string; url: string; kind: "screen" | "eval" | "other"; position: number };
 export type HireEvent = { id: string; candidate_id: string; user_id: string | null; from_stage: string | null; to_stage: string | null; note: string | null; created_at: string };
 
@@ -25,10 +33,12 @@ export const STAGES: { k: HireStage; l: string; short: string; color: string }[]
   { k: "interview", l: "مقابلة مجدولة", short: "مقابلة", color: "#a855f7" },
   { k: "interviewed", l: "تمت المقابلة", short: "قُوبل", color: "#db2777" },
   { k: "onsite", l: "مقابلة حضورية", short: "حضورية", color: "#ea580c" },
+  { k: "partner", l: "مقابلة الشريك", short: "الشريك", color: "#0d9488" },
   { k: "offer", l: "عرض عمل مرسل", short: "العرض", color: "#f59e0b" },
 ];
 export const OUTCOMES: Record<HireOutcome, { l: string; icon: string; color: string }> = {
   hired: { l: "توظّف", icon: "🎉", color: "#16a34a" },
+  reserve: { l: "مرشح احتياط", icon: "🗂️", color: "#d97706" },
   rejected: { l: "مرفوض", icon: "✖️", color: "#ef4444" },
   withdrew: { l: "انسحب", icon: "↩️", color: "#94a3b8" },
   no_reply: { l: "ما رد", icon: "📵", color: "#94a3b8" },
@@ -60,11 +70,17 @@ export function nextAction(c: Candidate): { text: string; late: boolean; soon?: 
       if (!c.decision) return { text: "ننتظر قرار الموارد البشرية", late: h > 48 };
       if (c.decision === "accepted") return { text: "أرسل عرض العمل", late: h > 24 };
       if (c.decision === "onsite") return { text: "نسّق المقابلة الحضورية", late: h > 48 };
+      if (c.decision === "partner") return { text: "نسّق مقابلة الشريك", late: h > 48 };
+      if (c.decision === "reserve") return { text: "انقله للاحتياط", late: h > 24 };
       return { text: "أرسل له اعتذار واقفل البطاقة", late: h > 24 };
     case "onsite":
       if (!c.onsite_at) return { text: "حط موعد المقابلة الحضورية", late: h > 48 };
       if (new Date(c.onsite_at).getTime() < now - H) return { text: "سجّل نتيجة الحضورية", late: new Date(c.onsite_at).getTime() < now - 24 * H };
       return { text: "ننتظر موعد الحضورية", late: false, soon: new Date(c.onsite_at).getTime() - now < 24 * H };
+    case "partner":
+      if (!c.partner_at) return { text: "حط موعد مقابلة الشريك", late: h > 48 };
+      if (new Date(c.partner_at).getTime() < now - H) return { text: "سجّل نتيجة مقابلة الشريك", late: new Date(c.partner_at).getTime() < now - 24 * H };
+      return { text: "ننتظر مقابلة الشريك", late: false, soon: new Date(c.partner_at).getTime() - now < 24 * H };
     case "offer": return h > 72 ? { text: "العرض بدون رد من ٣ أيام — تابعه", late: true } : { text: "ينتظر رده على العرض", late: false };
     default: return null;
   }
@@ -94,25 +110,24 @@ export const TEMPLATES: { k: TemplateKey; l: string }[] = [
   { k: "reject", l: "اعتذار" },
 ];
 
-/** نص الرسالة (واتساب أو إيميل) */
+/** نص الرسالة (واتساب أو إيميل) — صيغ زين المعتمدة */
 export function message(k: TemplateKey, c: Candidate, job: HireJob | undefined, opts: { screenUrl?: string; client?: string; sender?: string }) {
-  const first = c.name.split(" ")[0];
-  const role = job?.title ? `وظيفة «${job.title}»` : "الوظيفة";
-  const by = opts.sender ? `معك ${opts.sender} من رفد الأعمال` : "معك فريق رفد الأعمال";
-  const hi = `السلام عليكم ${first}،\n${by}.`;
+  const company = opts.client ? `شركة ${opts.client.replace(/^شركة\s+/, "")}` : "الشركة";
+  const role = job?.title ?? "";
+  const salam = "السلام عليكم ورحمة الله وبركاته";
   switch (k) {
     case "screen":
-      return { subject: `استبيان مبدئي — ${job?.title ?? "طلب التوظيف"}`, body: `${hi}\nشكرًا لتقديمك على ${role}. نرجو تعبئة الاستبيان المبدئي من الرابط التالي:\n${opts.screenUrl ?? "[رابط الاستبيان]"}\n\nوبعدها نتواصل معك بإذن الله لتحديد موعد المقابلة.` };
+      return { subject: "طلب تسجيل بيانات", body: `${salam}\n\nنشكر لك اهتمامك بالتقديم على إحدى الفرص الوظيفية لدى ${company}.\n\nنأمل منك التكرم بتعبئة نموذج التقديم عبر الرابط التالي، واستكمال جميع البيانات المطلوبة بدقة، حيث سيتم الاعتماد على المعلومات المدخلة ضمن مرحلة الفرز والتقييم الأولي للمتقدمين\n\nتعبئة نموذج التقديم\n\n${opts.screenUrl ?? "https://forms.gle/zE9RuHhSvMTWqPqF6"}\n\nبعد استكمال النموذج وإرساله، سيقوم فريق التوظيف بمراجعة الطلب والتواصل معكم لاستكمال المراحل التالية.\n\nمع تمنياتنا لك بالتوفيق` };
     case "reminder":
-      return { subject: `تذكير: الاستبيان المبدئي — ${job?.title ?? ""}`, body: `${hi}\nنذكّرك بتعبئة الاستبيان المبدئي الخاص بـ${role}:\n${opts.screenUrl ?? "[رابط الاستبيان]"}\n\nنتمنى تعبئته في أقرب وقت عشان نكمل إجراءات طلبك.` };
+      return { subject: "تذكير: طلب تسجيل بيانات", body: `${salam}\n\nنذكّركم بتعبئة نموذج التقديم لدى ${company} عبر الرابط التالي:\n\n${opts.screenUrl ?? "https://forms.gle/zE9RuHhSvMTWqPqF6"}\n\nمع تمنياتنا لك بالتوفيق` };
     case "interview":
-      return { subject: `موعد المقابلة — ${job?.title ?? ""}`, body: `${hi}\nيسعدنا إبلاغك بتحديد موعد مقابلتك على ${role}:\n📅 ${c.interview_at ? fmtWhen(c.interview_at) : "[الموعد]"}\n💻 المقابلة عن بعد عبر الرابط:\n${c.interview_url ?? "[رابط المقابلة]"}\n\nنرجو تأكيد الحضور بالرد على هالرسالة.` };
+      return { subject: `مقابلة أولية — وظيفة ${role}`, body: `${salam}\n\nنفيدكم بانه تم جدولة مقابلة اولية لكم لوظيفة (${role}) لدى ${company}\n\nوستكون المقابلة عن بعد من خلال رابط الاجتماع المرفق في هذا البريد ووفق الجدول المحدد\n\nنأمل التكرم بالرد على هذا البريد الإلكتروني لتأكيد حضوركم في الموعد المحدد.\n\nوفي حال عدم مناسبة الموعد المحدد لكم، نامل إفادتنا ليتم جدولة موعد جديد لكم .\n\nنتمنى لكم التوفيق.\n\nمع خالص التحية والتقدير،` };
     case "onsite":
-      return { subject: `موعد المقابلة الحضورية — ${job?.title ?? ""}`, body: `${hi}\nبعد المقابلة الأولى، يسعدنا دعوتك لمقابلة حضورية على ${role}:\n📅 ${c.onsite_at ? fmtWhen(c.onsite_at) : "[الموعد]"}\n📍 [الموقع]\n\nنرجو تأكيد الحضور.` };
+      return { subject: `مقابلة حضورية — وظيفة ${role}`, body: `${salam}\n\nنفيدكم بانه تم جدولة مقابلة حضورية لكم لوظيفة (${role}) لدى ${company}${c.onsite_at ? ` يوم ${fmtWhen(c.onsite_at)}` : ""}.\n\nنأمل التكرم بالرد لتأكيد حضوركم في الموعد المحدد، وفي حال عدم مناسبته نامل إفادتنا ليتم جدولة موعد جديد لكم.\n\nنتمنى لكم التوفيق.\n\nمع خالص التحية والتقدير،` };
     case "offer":
-      return { subject: `عرض عمل — ${job?.title ?? ""}`, body: `${hi}\nيسعدنا إبلاغك بقبولك في ${role}${opts.client ? ` لدى ${opts.client}` : ""} 🎉\nمرفق لك عرض العمل، نرجو مراجعته وإفادتنا بالموافقة.\n\nمبروك مقدمًا، ونتطلع للعمل معك.` };
+      return { subject: `عرض عمل — وظيفة ${role}`, body: `${salam}\n\nيسعدنا إفادتكم باجتيازكم مراحل التوظيف لوظيفة (${role}) لدى ${company}، ومرفق لكم عرض العمل.\n\nنأمل التكرم بمراجعته وإفادتنا بالموافقة.\n\nمع خالص التحية والتقدير،` };
     case "reject":
-      return { subject: `بخصوص طلبك — ${job?.title ?? ""}`, body: `${hi}\nنشكرك على اهتمامك ووقتك في التقديم على ${role}. بعد المراجعة، نعتذر عن عدم المضي في طلبك في الوقت الحالي.\n\nنتمنى لك التوفيق، وبنحتفظ ببياناتك للفرص القادمة.` };
+      return { subject: "نتيجة المقابلة الوظيفية", body: `${salam}\n\nنشكر لكم اهتمامكم بالتقدم للوظيفة، كما نتقدم بخالص الشكر والتقدير على وقتكم وجهدكم خلال حضور المقابلة الشخصية.\n\nبعد الانتهاء من عملية التقييم والمفاضلة بين المرشحين، نعتذر لإفادتكم بعدم اجتياز المرحلة النهائية من عملية التوظيف في الوقت الحالي.\n\nكما نود إشعاركم بأنه سيتم الاحتفاظ ببياناتكم ضمن قاعدة بيانات الشركة، وسيتم التواصل معكم مستقبلًا في حال توفر فرص وظيفية مناسبة تتوافق مع مؤهلاتكم وخبراتكم.\n\nنتمنى لكم دوام التوفيق والنجاح في مسيرتكم المهنية، ونشكركم مرة أخرى على اهتمامكم ووقتكم الكريم.\n\nوتفضلوا بقبول فائق الاحترام والتقدير.` };
   }
 }
 
