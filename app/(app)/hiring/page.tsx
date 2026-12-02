@@ -11,7 +11,7 @@ import { permError } from "@/lib/perms";
 import { cn } from "@/lib/utils";
 import {
   type Candidate, type HireEvent, type HireJob, type HireLink, type HireOutcome, type HireStage, type TemplateKey,
-  OUTCOMES, STAGES, TEMPLATES, calendarLink, daysIn, fmtWhen, fromLocalInput, mailLink, message, nextAction, stageInfo, stageLabel, toLocalInput, waLink,
+  DECISIONS, OUTCOMES, STAGES, TEMPLATES, calendarLink, daysIn, fmtWhen, fromLocalInput, mailLink, message, nextAction, stageInfo, stageLabel, toLocalInput, waLink,
 } from "@/lib/hiring";
 
 type View = "todo" | "board" | "closed";
@@ -64,7 +64,8 @@ export default function HiringPage() {
   const lateN = withAction.filter((x) => x.a?.late).length;
   const today = new Date().toDateString();
   const interviewsToday = active.filter((c) => (c.stage === "interview" && c.interview_at && new Date(c.interview_at).toDateString() === today)
-    || (c.stage === "onsite" && c.onsite_at && new Date(c.onsite_at).toDateString() === today));
+    || (c.stage === "onsite" && c.onsite_at && new Date(c.onsite_at).toDateString() === today)
+    || (c.stage === "partner" && c.partner_at && new Date(c.partner_at).toDateString() === today));
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const hiredMonth = closed.filter((c) => c.outcome === "hired" && new Date(c.stage_at) >= monthStart).length;
   const screenLink = links.find((l) => l.kind === "screen")?.url;
@@ -248,7 +249,7 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
     supabase().from("hire_events").select("*").eq("candidate_id", c.id).order("created_at", { ascending: false }).then(({ data }) => setEvents((data as HireEvent[]) ?? []));
     // القالب المناسب للمرحلة
     setTpl(c.stage === "new" ? "screen" : c.stage === "screen_sent" ? "reminder" : c.stage === "interview" || c.stage === "scheduling" || c.stage === "screened" ? "interview"
-      : c.stage === "onsite" ? "onsite" : c.stage === "offer" || c.decision === "accepted" ? "offer" : c.decision === "rejected" ? "reject" : "screen");
+      : c.stage === "onsite" ? "onsite" : c.stage === "offer" || c.decision === "accepted" ? "offer" : c.decision === "rejected" || c.decision === "reserve" ? "reject" : c.stage === "partner" ? "interview" : "screen");
   }, [c?.id, c?.stage, c?.outcome]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!c) return <Drawer open={false} onClose={onClose}>{null}</Drawer>;
@@ -266,10 +267,12 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
     if (c.stage === "interviewed") {
       if (c.decision === "accepted") return go("offer");
       if (c.decision === "onsite") return go("onsite");
+      if (c.decision === "partner") return go("partner");
+      if (c.decision === "reserve") { setReason("يرشح للاحتياط بعد المقابلة"); return setClosing("reserve"); }
       if (c.decision === "rejected") { setReason("رفض بعد المقابلة"); return setClosing("rejected"); }
       return notify("حدد قرار الموارد البشرية أول");
     }
-    if (c.stage === "onsite") return go("offer");
+    if (c.stage === "onsite" || c.stage === "partner") return go("offer");
     if (c.stage === "offer") { setReason(""); return setClosing("hired"); }
     const next = STAGES[idx + 1]; if (next) go(next.k);
   };
@@ -316,7 +319,7 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
             {a && <p className={cn("mt-2 rounded-xl px-3 py-2 text-sm", a.late ? "bg-red-500/10 text-red-700" : a.soon ? "bg-amber-500/10 text-amber-800" : "bg-ink/[.04] text-muted")}>
               {a.late ? "⏰ " : a.soon ? "🔔 " : "👉 "}{a.text}</p>}
             <div className="flex flex-wrap gap-1.5 mt-3">
-              {(["rejected", "withdrew", "no_reply"] as HireOutcome[]).map((o) => (
+              {(["reserve", "rejected", "withdrew", "no_reply"] as HireOutcome[]).map((o) => (
                 <button key={o} onClick={() => { setReason(""); setClosing(o); }} className="chip border border-line h-7 px-2.5 text-xs text-muted hover:text-ink">{OUTCOMES[o].icon} {OUTCOMES[o].l}</button>
               ))}
             </div>
@@ -382,8 +385,20 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
           {(c.stage === "interviewed" || c.decision) && (
             <div>
               <p className="text-xs text-muted mb-1.5">قرار الموارد البشرية</p>
-              <Segmented value={c.decision ?? ("" as never)} onChange={(v) => update(c.id, { decision: v as Candidate["decision"] })}
-                options={[{ value: "accepted", label: "✅ مقبول" }, { value: "onsite", label: "🏢 يحتاج حضورية" }, { value: "rejected", label: "✖️ مرفوض" }]} />
+              <div className="flex flex-wrap gap-1.5">
+                {DECISIONS.map((d) => (
+                  <button key={d.value} onClick={() => update(c.id, { decision: d.value })}
+                    className={cn("chip h-8 px-3 text-xs border", c.decision === d.value ? "bg-brand text-white border-transparent" : "border-line text-muted hover:text-ink")}>{d.label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {(c.stage === "partner" || c.decision === "partner" || c.partner_at) && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs w-28 shrink-0">🤝 مقابلة الشريك</span>
+              <input type="datetime-local" className="input h-9 text-xs" defaultValue={toLocalInput(c.partner_at)}
+                onBlur={(e) => { const v = fromLocalInput(e.target.value); if (v !== c.partner_at) update(c.id, { partner_at: v }); }} />
+              {c.partner_at && <a href={calendarLink(c, job, c.partner_at, c.interview_url, 30)} target="_blank" rel="noreferrer" className="icon-btn h-9 w-9 shrink-0" title="تقويم قوقل"><CalendarPlus size={14} /></a>}
             </div>
           )}
           {(c.stage === "onsite" || c.decision === "onsite" || c.onsite_at) && (
@@ -423,7 +438,7 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
       <Modal open={!!closing} onClose={() => setClosing(null)} title={closing ? `${OUTCOMES[closing].icon} ${OUTCOMES[closing].l}` : ""}>
         <div className="space-y-3">
           <textarea autoFocus className="input min-h-[80px] py-2" value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder={closing === "hired" ? "ملاحظة (اختياري) — مثال: يباشر ١ يناير" : "السبب — مثال: الخبرة أقل من المطلوب"} />
+            placeholder={closing === "hired" ? "ملاحظة (اختياري) — مثال: يباشر ١ يناير" : closing === "reserve" ? "ملاحظة — مثال: جيد بس سكنه خارج الرياض" : "السبب — مثال: الخبرة أقل من المطلوب"} />
           <button className="btn-primary w-full" onClick={close}>اقفل البطاقة</button>
         </div>
       </Modal>
