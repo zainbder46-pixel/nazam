@@ -11,6 +11,7 @@ import { Empty, Progress } from "@/components/ui";
 import { supabase } from "@/lib/supabase/client";
 import { addDays, cn, gregorianLong, hijri, lateDays, parseYmd, today } from "@/lib/utils";
 import type { Task } from "@/lib/types";
+import { type Candidate, nextAction, fmtWhen } from "@/lib/hiring";
 
 type Score = { user_id: string; open_count: number; done_count: number; on_time: number; late: number; overdue: number; exceeded: number; score: number; notes: string };
 type Ev = { id: string; task_id: string; user_id: string | null; field: string; old_value: string | null; new_value: string | null; reason: string | null; created_at: string };
@@ -42,6 +43,7 @@ export function CommandCenter() {
   const [kpi, setKpi] = useState<string | null>(null);
   const [who, setWho] = useState<string | null>(null);
   const [cSel, setCSel] = useState<string | null>(null);
+  const [hire, setHire] = useState<Candidate[] | null>(null);
   const [more, setMore] = useState<Record<string, boolean>>({});
   const t0 = today();
   const boss = can("reports.view") || can("tasks.view_all");
@@ -67,6 +69,13 @@ export function CommandCenter() {
     const iv = setInterval(load, 120000);
     return () => { sb.removeChannel(ch); clearInterval(iv); };
   }, [ws?.id, tasksVersion, t0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // التوظيف (لمن عنده الصلاحية)
+  const canHire = can("hiring.manage");
+  useEffect(() => {
+    if (!ws || !canHire) { setHire(null); return; }
+    supabase().from("hire_candidates").select("*").eq("workspace_id", ws.id).neq("stage", "closed").then(({ data }) => setHire((data as Candidate[]) ?? []));
+  }, [ws?.id, canHire, tasksVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const assigneesOf = (t: Task) => people.filter((p) => p.task_id === t.id && p.kind === "assignee").map((p) => p.user_id);
@@ -311,6 +320,31 @@ export function CommandCenter() {
         </section>
 
         <div className="space-y-6">
+          {/* التوظيف */}
+          {hire && (() => {
+            const late = hire.filter((c) => nextAction(c)?.late);
+            const day = new Date().toDateString();
+            const todayI = hire.filter((c) => (c.stage === "interview" && c.interview_at && new Date(c.interview_at).toDateString() === day)
+              || (c.stage === "onsite" && c.onsite_at && new Date(c.onsite_at).toDateString() === day));
+            return (
+              <Link href="/hiring" className="card p-4 block hover:border-brand/40">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-semibold">👔 التوظيف</h2>
+                  <span className="text-xs text-brand">فتح ←</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-2.5 text-[11px] font-medium">
+                  <span className="chip bg-ink/5 text-muted">{hire.length} متقدم في الدورة</span>
+                  {late.length > 0 && <span className="chip bg-red-500/10 text-red-600">⏰ {late.length} يحتاج إجراء</span>}
+                  {todayI.length > 0 && <span className="chip bg-violet-500/10 text-violet-700">🎥 {todayI.length} مقابلة اليوم</span>}
+                  {hire.some((c) => c.stage === "offer") && <span className="chip bg-amber-500/10 text-amber-700">📨 {hire.filter((c) => c.stage === "offer").length} عرض ينتظر رد</span>}
+                </div>
+                {todayI.slice(0, 3).map((c) => (
+                  <p key={c.id} className="text-xs text-muted mt-2 truncate">🎥 {c.name} · {fmtWhen((c.stage === "onsite" ? c.onsite_at : c.interview_at)!)}</p>
+                ))}
+              </Link>
+            );
+          })()}
+
           {/* العملاء — للمدير */}
           {boss && clients.length > 0 && (() => {
             const tops = clients.filter((c) => !c.parent_id || !clients.some((x) => x.id === c.parent_id));

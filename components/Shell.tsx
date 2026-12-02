@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Sun, Moon, LayoutDashboard, ListTodo, HandHeart, Wallet, Users, Plus, LogOut, ChevronDown, Check, Bell, MessageCircle, BarChart3, Shield, MoreHorizontal, Lock,
+  Sun, Moon, LayoutDashboard, ListTodo, HandHeart, Wallet, Users, Plus, LogOut, ChevronDown, Check, Bell, MessageCircle, BarChart3, Briefcase, Shield, MoreHorizontal, Lock,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { supabase } from "@/lib/supabase/client";
@@ -19,6 +19,7 @@ import type { Invite } from "@/lib/types";
 const ALL_NAV = [
   { href: "/", label: "اليوم", icon: LayoutDashboard },
   { href: "/tasks", label: "المهام", icon: ListTodo },
+  { href: "/hiring", label: "التوظيف", icon: Briefcase, sharedOnly: true, perm: "hiring.manage" },
   { href: "/report", label: "التقرير", icon: BarChart3, sharedOnly: true, perm: "reports.view" },
   { href: "/chat", label: "المحادثة", icon: MessageCircle, sharedOnly: true, perm: "chat.use" },
   { href: "/faith", label: "العبادات", icon: HandHeart, personalOnly: true },
