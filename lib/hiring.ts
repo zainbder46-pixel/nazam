@@ -13,7 +13,57 @@ export type Candidate = {
   cv_url: string | null; screen_url: string | null; eval_url: string | null;
   interview_at: string | null; interview_url: string | null; onsite_at: string | null; partner_at: string | null;
   notes: string | null; stage_at: string; created_at: string;
+  source?: string | null; city?: string | null; decision_at?: string | null;
 };
+export type HireIdea = { id: string; workspace_id: string; title: string; body: string | null; status: "new" | "planned" | "done" | "dropped"; created_by: string | null; created_at: string };
+export const IDEA_STATUS: Record<HireIdea["status"], { l: string; color: string }> = {
+  new: { l: "جديدة", color: "#0ea5e9" },
+  planned: { l: "مخطط لها", color: "#7c3aed" },
+  done: { l: "تم تنفيذها", color: "#16a34a" },
+  dropped: { l: "مؤجلة", color: "#94a3b8" },
+};
+
+/* ---------------- إعدادات التوظيف (تتعدل من داخل النظام) ---------------- */
+export type HireSettings = {
+  screen_reminder_hours: number;   // تذكير الاستبيان
+  reject_wait_days: number;        // الاعتذار بعد كذا يوم من القرار (مع مراجعة)
+  reserve_review_days: number;     // مراجعة الاحتياط
+  interview_minutes: number;       // مدة المقابلة في التقويم
+  templates: Partial<Record<TemplateKey, { subject: string; body: string }>>;
+};
+export const DEFAULT_SETTINGS: HireSettings = { screen_reminder_hours: 48, reject_wait_days: 7, reserve_review_days: 90, interview_minutes: 30, templates: {} };
+export const mergeSettings = (s?: Partial<HireSettings> | null): HireSettings => ({ ...DEFAULT_SETTINGS, ...(s ?? {}), templates: { ...(s?.templates ?? {}) } });
+
+/* ---------------- البحث ---------------- */
+/** توحيد الحروف العربية عشان «احمد» يلقى «أحمد» و«عبدالله» يلقى «عبد الله» */
+export const normAr = (s: string | null | undefined) => (s ?? "").toLowerCase()
+  .replace(/[ً-ٰٟـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+  .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\s+/g, " ").trim();
+const digits = (s: string | null | undefined) => (s ?? "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/\D/g, "").replace(/^(00966|966|0)/, "");
+export function matchesQuery(c: Candidate, q: string) {
+  const n = normAr(q); if (!n) return true;
+  const hay = normAr([c.name, c.email, c.notes, c.source, c.city].filter(Boolean).join(" "));
+  const nNoSpace = n.replace(/ /g, "");
+  if (hay.includes(n) || hay.replace(/ /g, "").includes(nNoSpace)) return true;
+  const d = digits(q); return d.length >= 3 && digits(c.phone).includes(d);
+}
+/** مفتاح الشخص: نفس الشخص لو تقدم لأكثر من وظيفة (بالجوال، ثم الإيميل، ثم الاسم) */
+export const personKeys = (c: Candidate) => [digits(c.phone).length >= 8 ? "p:" + digits(c.phone) : "", c.email ? "e:" + c.email.trim().toLowerCase() : "", "n:" + normAr(c.name).replace(/ /g, "")].filter(Boolean);
+export function samePerson(a: Candidate, b: Candidate) { const k = new Set(personKeys(a)); return personKeys(b).some((x) => k.has(x)); }
+
+/** مراجعة الاحتياط: كم باقي (أو مستحقة) */
+export function reserveReview(c: Candidate, s: HireSettings = DEFAULT_SETTINGS) {
+  if (c.stage !== "closed" || c.outcome !== "reserve") return null;
+  const left = s.reserve_review_days - Math.floor(hoursIn(c) / 24);
+  return left <= 0 ? { text: `مراجعة الاحتياط مستحقة (مرّ ${s.reserve_review_days} يوم) — رشّحه لوظيفة أو مدّد`, late: true, left }
+    : { text: `مراجعة الاحتياط بعد ${left} يوم`, late: false, left };
+}
+
+/** تصدير CSV (يفتح في Excel وقوقل شيت بالعربي) */
+export function toCSV(rows: (string | number | null | undefined)[][]) {
+  const esc = (v: string | number | null | undefined) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return "﻿" + rows.map((r) => r.map(esc).join(",")).join("\n");
+}
 export type HireDecision = "accepted" | "partner" | "onsite" | "reserve" | "rejected";
 export const DECISIONS: { value: HireDecision; label: string }[] = [
   { value: "accepted", label: "✅ مقبول" },
@@ -51,12 +101,12 @@ export const hoursIn = (c: Candidate) => (Date.now() - new Date(c.stage_at).getT
 export const daysIn = (c: Candidate) => Math.floor(hoursIn(c) / 24);
 
 /** وش المطلوب على هالمتقدم الحين؟ late = تأخر عن المعتاد */
-export function nextAction(c: Candidate): { text: string; late: boolean; soon?: boolean } | null {
+export function nextAction(c: Candidate, s: HireSettings = DEFAULT_SETTINGS): { text: string; late: boolean; soon?: boolean } | null {
   const h = hoursIn(c);
   const now = Date.now();
   switch (c.stage) {
     case "new": return { text: "أرسل له الاستبيان", late: h > 24 };
-    case "screen_sent": return h > 48 ? { text: "ما جاوب من يومين — ذكّره أو اقفله", late: true } : { text: "ينتظر يجاوب الاستبيان", late: false };
+    case "screen_sent": return h > s.screen_reminder_hours ? { text: `مرّ ${s.screen_reminder_hours} ساعة وما جاوب — أرسل له التذكير`, late: true } : { text: "ينتظر يجاوب الاستبيان", late: false };
     case "screened": return { text: "شوف التقرير ونسّق المقابلة", late: h > 24 };
     case "scheduling": return { text: "ثبّت موعد المقابلة", late: h > 48 };
     case "interview": {
@@ -72,7 +122,13 @@ export function nextAction(c: Candidate): { text: string; late: boolean; soon?: 
       if (c.decision === "onsite") return { text: "نسّق المقابلة الحضورية", late: h > 48 };
       if (c.decision === "partner") return { text: "نسّق مقابلة الشريك", late: h > 48 };
       if (c.decision === "reserve") return { text: "انقله للاحتياط", late: h > 24 };
-      return { text: "أرسل له اعتذار واقفل البطاقة", late: h > 24 };
+      {
+        // الاعتذار ما يطلع فورًا: ينتظر المدة المعتمدة من وقت القرار، وبعدها يراجَع قبل الإرسال
+        const since = (now - new Date(c.decision_at ?? c.stage_at).getTime()) / H / 24;
+        const left = Math.ceil(s.reject_wait_days - since);
+        return left > 0 ? { text: `قرار اعتذار — يُراجع ويُرسل بعد ${left} يوم`, late: false }
+          : { text: "مرّت مهلة الاعتذار — راجع القرار وأرسل الاعتذار", late: true };
+      }
     case "onsite":
       if (!c.onsite_at) return { text: "حط موعد المقابلة الحضورية", late: h > 48 };
       if (new Date(c.onsite_at).getTime() < now - H) return { text: "سجّل نتيجة الحضورية", late: new Date(c.onsite_at).getTime() < now - 24 * H };
@@ -111,7 +167,25 @@ export const TEMPLATES: { k: TemplateKey; l: string }[] = [
 ];
 
 /** نص الرسالة (واتساب أو إيميل) — صيغ زين المعتمدة */
-export function message(k: TemplateKey, c: Candidate, job: HireJob | undefined, opts: { screenUrl?: string; client?: string; sender?: string }) {
+export const TEMPLATE_VARS = ["{الاسم}", "{الوظيفة}", "{الشركة}", "{رابط_الاستبيان}", "{موعد_المقابلة}", "{رابط_المقابلة}", "{موعد_الحضورية}"];
+
+/** نص الرسالة: لو فيه قالب معدّل من الإعدادات ياخذه، وإلا الصيغة المعتمدة */
+export function message(k: TemplateKey, c: Candidate, job: HireJob | undefined, opts: { screenUrl?: string; client?: string; sender?: string; settings?: HireSettings }) {
+  const custom = opts.settings?.templates?.[k];
+  if (custom && custom.body.trim()) {
+    const company = opts.client ? `شركة ${opts.client.replace(/^شركة\s+/, "")}` : "الشركة";
+    const vars: Record<string, string> = {
+      "{الاسم}": c.name, "{الوظيفة}": job?.title ?? "", "{الشركة}": company, "{رابط_الاستبيان}": opts.screenUrl ?? "",
+      "{موعد_المقابلة}": c.interview_at ? fmtWhen(c.interview_at) : "", "{رابط_المقابلة}": c.interview_url ?? "", "{موعد_الحضورية}": c.onsite_at ? fmtWhen(c.onsite_at) : "",
+    };
+    const fill = (t: string) => t.replace(/\{[^}]+\}/g, (m) => (m in vars ? vars[m] : m));
+    return { subject: fill(custom.subject || ""), body: fill(custom.body) };
+  }
+  return baseMessage(k, c, job, opts);
+}
+
+/** الصيغ الافتراضية المعتمدة */
+export function baseMessage(k: TemplateKey, c: Candidate, job: HireJob | undefined, opts: { screenUrl?: string; client?: string; sender?: string }) {
   const company = opts.client ? `شركة ${opts.client.replace(/^شركة\s+/, "")}` : "الشركة";
   const role = job?.title ?? "";
   const salam = "السلام عليكم ورحمة الله وبركاته";
