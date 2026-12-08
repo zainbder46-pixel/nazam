@@ -14,6 +14,8 @@ export type Candidate = {
   interview_at: string | null; interview_url: string | null; onsite_at: string | null; partner_at: string | null;
   notes: string | null; stage_at: string; created_at: string;
   source?: string | null; city?: string | null; decision_at?: string | null;
+  scores?: Record<string, { score?: number | null; note?: string | null }> | null;  // بطاقة تقييم المقابلة (المعايير من الإعدادات)
+  ai_summary?: string | null; ai_summary_at?: string | null;
 };
 export type HireIdea = { id: string; workspace_id: string; title: string; body: string | null; status: "new" | "planned" | "done" | "dropped"; created_by: string | null; created_at: string };
 export const IDEA_STATUS: Record<HireIdea["status"], { l: string; color: string }> = {
@@ -30,9 +32,11 @@ export type HireSettings = {
   reserve_review_days: number;     // مراجعة الاحتياط
   interview_minutes: number;       // مدة المقابلة في التقويم
   templates: Partial<Record<TemplateKey, { subject: string; body: string }>>;
+  criteria: string[];              // معايير تقييم المقابلة — يعتمدها المدير (فاضية افتراضيًا)
+  ai_enabled: boolean;             // تشغيل مساعد الذكاء الاصطناعي
 };
-export const DEFAULT_SETTINGS: HireSettings = { screen_reminder_hours: 48, reject_wait_days: 7, reserve_review_days: 90, interview_minutes: 30, templates: {} };
-export const mergeSettings = (s?: Partial<HireSettings> | null): HireSettings => ({ ...DEFAULT_SETTINGS, ...(s ?? {}), templates: { ...(s?.templates ?? {}) } });
+export const DEFAULT_SETTINGS: HireSettings = { screen_reminder_hours: 48, reject_wait_days: 7, reserve_review_days: 90, interview_minutes: 30, templates: {}, criteria: [], ai_enabled: true };
+export const mergeSettings = (s?: Partial<HireSettings> | null): HireSettings => ({ ...DEFAULT_SETTINGS, ...(s ?? {}), templates: { ...(s?.templates ?? {}) }, criteria: [...(s?.criteria ?? [])] });
 
 /* ---------------- البحث ---------------- */
 /** توحيد الحروف العربية عشان «احمد» يلقى «أحمد» و«عبدالله» يلقى «عبد الله» */
