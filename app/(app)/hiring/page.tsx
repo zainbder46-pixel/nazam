@@ -813,7 +813,7 @@ function SettingsPanel({ settings, wsId, canEdit, canPerms, onSaved, sampleJob }
   useEffect(() => setF(settings), [settings]);
   const sample = { name: "{الاسم}", interview_at: null, onsite_at: null } as unknown as Candidate;
   const base = baseMessage(tpl, sample, sampleJob ? { ...sampleJob, title: "{الوظيفة}" } : undefined, { client: "{الشركة}", screenUrl: "{رابط_الاستبيان}" });
-  const cur = f.templates[tpl] ?? { subject: base.subject, body: base.body.replace(/^شركة\s/, "") };
+  const cur = f.templates[tpl] ?? { subject: base.subject, body: base.body.replace(/شركة \{الشركة\}/g, "{الشركة}") };
   const setTplVal = (p: Partial<{ subject: string; body: string }>) => setF({ ...f, templates: { ...f.templates, [tpl]: { ...cur, ...p } } });
   const save = async () => {
     setBusy(true);
