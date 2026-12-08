@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Briefcase, CalendarPlus, Copy, Download, ExternalLink, FileText, Lightbulb, Link2, Mail, MessageCircle, Pencil, Plus, Search,
-  Settings2, Trash2, UserPlus, X,
+  BarChart3, Bot, Settings2, Trash2, Upload, UserPlus, X,
 } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 import { ClientSelect, clientName } from "@/components/Clients";
@@ -13,13 +13,15 @@ import { supabase } from "@/lib/supabase/client";
 import { notify } from "@/lib/undo";
 import { permError } from "@/lib/perms";
 import { cn } from "@/lib/utils";
+import { AIAgentPanel, CandidateAI, useAIStatus, type AIStatus } from "@/components/hiring/AI";
+import { Analytics, BulkBar, CriteriaEditor, ImportModal, Scorecard } from "@/components/hiring/Extras";
 import {
   type Candidate, type HireEvent, type HireIdea, type HireJob, type HireLink, type HireOutcome, type HireSettings, type HireStage, type TemplateKey,
   DECISIONS, DEFAULT_SETTINGS, IDEA_STATUS, OUTCOMES, STAGES, TEMPLATES, TEMPLATE_VARS, baseMessage, calendarLink, daysIn, fmtWhen, fromLocalInput,
   mailLink, matchesQuery, mergeSettings, message, nextAction, personKeys, reserveReview, stageInfo, stageLabel, toCSV, toLocalInput, waLink,
 } from "@/lib/hiring";
 
-type View = "todo" | "board" | "reserve" | "closed" | "ideas" | "settings";
+type View = "todo" | "board" | "reserve" | "closed" | "ai" | "analytics" | "ideas" | "settings";
 type Action = ReturnType<typeof nextAction>;
 
 const SOURCES = ["تمهير", "جامعة اليمامة", "لينكدإن", "جدارات", "ترشيح", "الموقع", "واتساب"];
@@ -47,6 +49,10 @@ export default function HiringPage() {
   const [lateOnly, setLateOnly] = useState(false);
   const [noDecision, setNoDecision] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [importOpen, setImportOpen] = useState(false);
+  const aiStatus = useAIStatus();
+  const toggleSel = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const load = useCallback(async () => {
     if (!ws) return;
@@ -165,6 +171,7 @@ export default function HiringPage() {
     <div>
       <PageHeader title="التوظيف" subtitle={`${ws.icon} ${ws.name} · ${cands.filter((c) => c.stage !== "closed").length} متقدم في الدورة · ${cands.filter((c) => c.outcome === "reserve").length} احتياط`}
         actions={<>
+          <button className="btn-outline" onClick={() => setImportOpen(true)} disabled={!jobs.length} title="لصق صفوف من Google Sheets"><Upload size={15} /> استيراد</button>
           <button className="btn-outline" onClick={() => setJobModal("new")}><Briefcase size={15} /> طلب توظيف</button>
           <button className="btn-primary" onClick={() => setNewCand(true)} disabled={!jobs.length}><UserPlus size={15} /> متقدم</button>
         </>} />
@@ -264,13 +271,15 @@ export default function HiringPage() {
           <div className="card p-2">
             <p className="text-xs text-muted px-3 py-1.5">نتائج البحث عن «{q}»: {searchResults.length}{searchResults.length === 1 ? " — اضغط Enter لفتحه" : ""}</p>
             {!searchResults.length ? <Empty icon="🔎" title="ما لقيت أحد بهالاسم" hint="جرّب جزء من الاسم أو آخر ٤ أرقام من الجوال" />
-              : searchResults.map((c) => <Row key={c.id} c={c} job={jobById.get(c.job_id ?? "")} action={act(c)} showJob multi={multiCount(c)} onOpen={() => setOpen(c.id)} />)}
+              : searchResults.map((c) => <Row key={c.id} c={c} job={jobById.get(c.job_id ?? "")} action={act(c)} showJob multi={multiCount(c)} onOpen={() => setOpen(c.id)} sel={selected.has(c.id)} onSel={() => toggleSel(c.id)} />)}
           </div>
         ) : (<>
           <div className="flex items-center justify-between mb-3">
             <Segmented value={view} onChange={setView} options={[
               { value: "todo", label: `مطلوب مني (${todo.length})` }, { value: "board", label: "المراحل" },
               { value: "reserve", label: `🗂️ الاحتياط (${reserve.length})` }, { value: "closed", label: `المقفلة (${closed.length})` },
+              { value: "ai", label: <span className="inline-flex items-center gap-1"><Bot size={13} /> المساعد</span> },
+              { value: "analytics", label: <span className="inline-flex items-center gap-1"><BarChart3 size={13} /> التحليلات</span> },
               { value: "ideas", label: <span className="inline-flex items-center gap-1"><Lightbulb size={13} /> أفكار ({ideas.filter((i) => i.status === "new" || i.status === "planned").length})</span> },
               { value: "settings", label: <span className="inline-flex items-center gap-1"><Settings2 size={13} /> الإعدادات</span> },
             ]} />
@@ -294,7 +303,7 @@ export default function HiringPage() {
             )}
             <div className="card p-2">
               {!todo.length ? <Empty icon="✅" title={filtersOn ? "ما فيه أحد يطابق الفلاتر" : "ما فيه متقدمين في الدورة"} hint={filtersOn ? "امسح الفلاتر فوق" : "أضف متقدم من الزر فوق"} />
-                : todo.map(({ c, a }) => <Row key={c.id} c={c} job={jobById.get(c.job_id ?? "")} action={a} showJob={!jobF} multi={multiCount(c)} onOpen={() => setOpen(c.id)} />)}
+                : todo.map(({ c, a }) => <Row key={c.id} c={c} job={jobById.get(c.job_id ?? "")} action={a} showJob={!jobF} multi={multiCount(c)} onOpen={() => setOpen(c.id)} sel={selected.has(c.id)} onSel={() => toggleSel(c.id)} />)}
             </div>
           </>)}
 
@@ -334,7 +343,7 @@ export default function HiringPage() {
               <p className="text-xs text-muted px-3 py-1.5">الاحتياط مو مرفوض: نرجع له لما تفتح وظيفة مناسبة، ويُراجع كل {settings.reserve_review_days} يوم.</p>
               {!reserve.length ? <p className="text-sm text-muted p-4">ما فيه أحد في الاحتياط</p>
                 : [...reserve].sort((a, b) => (reserveReview(a, settings)?.left ?? 0) - (reserveReview(b, settings)?.left ?? 0))
-                  .map((c) => <Row key={c.id} c={c} job={jobById.get(c.job_id ?? "")} action={reserveReview(c, settings)} showJob multi={multiCount(c)} onOpen={() => setOpen(c.id)} />)}
+                  .map((c) => <Row key={c.id} c={c} job={jobById.get(c.job_id ?? "")} action={reserveReview(c, settings)} showJob multi={multiCount(c)} onOpen={() => setOpen(c.id)} sel={selected.has(c.id)} onSel={() => toggleSel(c.id)} />)}
             </div>
           )}
 
@@ -345,17 +354,26 @@ export default function HiringPage() {
             </div>
           )}
 
+          {view === "ai" && (settings.ai_enabled ? <AIAgentPanel wsId={ws.id} jobs={jobs} status={aiStatus} canSettings={can("hiring.settings")} />
+            : <Empty icon="🤖" title="المساعد موقف لهالمساحة" hint="تقدر تفعّله من الإعدادات" />)}
+          {view === "analytics" && <Analytics cands={cands} jobs={jobs} wsId={ws.id} jobF={jobF} />}
           {view === "ideas" && <IdeasBox ideas={ideas} wsId={ws.id} members={members} onChange={setIdeas} />}
           {view === "settings" && <SettingsPanel settings={settings} wsId={ws.id} canEdit={can("hiring.settings")} canPerms={can("permissions.manage")}
             onSaved={setSettings} sampleJob={openJobs[0]} />}
         </>)}
+        <BulkBar selected={selected} cands={cands} jobById={jobById} settings={settings} sender={sender} screenUrl={screenLink}
+          clientOf={(j) => (j?.client_id ? clientName(clients, j.client_id) : undefined)} onClear={() => setSelected(new Set())} onDone={() => { setSelected(new Set()); load(); }} />
       </>)}
 
+      <ImportModal open={importOpen} onClose={() => setImportOpen(false)} jobs={openJobs} defaultJob={jobF} wsId={ws.id} existing={cands}
+        onDone={(n) => { setImportOpen(false); notify(`انضاف ${n} متقدم`); load(); }} />
       <CandidateDrawer c={current} job={current ? jobById.get(current.job_id ?? "") : undefined} jobs={jobs} onClose={() => setOpen(null)}
         update={update} screenUrl={screenLink} sender={sender} clients={clients} settings={settings}
         siblings={current ? siblingsOf(current) : []} jobById={jobById} onOpenOther={setOpen}
         onCreated={(c) => { setCands((cs) => [c, ...cs]); setOpen(c.id); }}
-        onDeleted={() => { setOpen(null); load(); }} canDelete={can("hiring.delete")} canDecide={can("hiring.decide")} />
+        onDeleted={() => { setOpen(null); load(); }} canDelete={can("hiring.delete")} canDecide={can("hiring.decide")}
+        wsId={ws.id} aiStatus={settings.ai_enabled ? aiStatus : null}
+        onSummary={(id, t) => setCands((cs) => cs.map((x) => (x.id === id ? { ...x, ai_summary: t, ai_summary_at: new Date().toISOString() } : x)))} />
 
       <NewCandidate open={newCand} onClose={() => setNewCand(false)} jobs={openJobs} defaultJob={jobF} wsId={ws.id} existing={cands} jobById={jobById}
         onOpenExisting={(id) => { setNewCand(false); setOpen(id); }}
@@ -368,13 +386,15 @@ export default function HiringPage() {
 }
 
 /* ---------------- صف متقدم ---------------- */
-function Row({ c, job, action, showJob, multi, onOpen }: { c: Candidate; job?: HireJob; action: Action; showJob: boolean; multi?: number; onOpen: () => void }) {
+function Row({ c, job, action, showJob, multi, onOpen, sel, onSel }: { c: Candidate; job?: HireJob; action: Action; showJob: boolean; multi?: number; onOpen: () => void; sel?: boolean; onSel?: () => void }) {
   const s = stageInfo(c.stage);
   const o = c.outcome ? OUTCOMES[c.outcome] : null;
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   const decision = c.decision && c.stage === "interviewed" ? DECISIONS.find((d) => d.value === c.decision) : null;
   return (
-    <div onClick={onOpen} className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-ink/[.03] cursor-pointer">
+    <div onClick={onOpen} className={cn("group/row flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-ink/[.03] cursor-pointer", sel && "bg-brand/5")}>
+      {onSel && <input type="checkbox" checked={!!sel} onClick={stop} onChange={onSel} title="تحديد للإجراءات الجماعية"
+        className={cn("h-4 w-4 shrink-0 cursor-pointer", !sel && "opacity-30 group-hover/row:opacity-100")} />}
       <div className="h-9 w-9 shrink-0 rounded-full grid place-items-center text-sm font-semibold text-white" style={{ background: o?.color ?? s?.color ?? "#64748b" }}>
         {c.name.trim()[0]}
       </div>
@@ -402,7 +422,8 @@ function Row({ c, job, action, showJob, multi, onOpen }: { c: Candidate; job?: H
 }
 
 /* ---------------- تفاصيل المتقدم ---------------- */
-function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, clients, settings, siblings, jobById, onOpenOther, onCreated, onDeleted, canDelete, canDecide }: {
+function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, clients, settings, siblings, jobById, onOpenOther, onCreated, onDeleted, canDelete, canDecide, wsId, aiStatus, onSummary }: {
+  wsId: string; aiStatus: AIStatus; onSummary: (id: string, t: string) => void;
   c: Candidate | null; job?: HireJob; jobs: HireJob[]; onClose: () => void; update: (id: string, p: Partial<Candidate>) => Promise<void>;
   screenUrl?: string; sender?: string; clients: ReturnType<typeof useApp>["clients"]; settings: HireSettings;
   siblings: Candidate[]; jobById: Map<string, HireJob>; onOpenOther: (id: string) => void; onCreated: (c: Candidate) => void;
@@ -528,6 +549,8 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
           </div>
         )}
 
+        {aiStatus?.ready && <CandidateAI c={c} wsId={wsId} status={aiStatus} onSummary={(t) => onSummary(c.id, t)} />}
+
         {/* ترشيحاته الأخرى — نفس الشخص على أكثر من وظيفة */}
         <section className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -637,6 +660,8 @@ function CandidateDrawer({ c, job, jobs, onClose, update, screenUrl, sender, cli
             </div>
           )}
         </section>
+
+        {(["interviewed", "onsite", "partner", "offer"].includes(c.stage) || (c.scores && Object.keys(c.scores).length > 0)) && <Scorecard c={c} criteria={settings.criteria} update={update} />}
 
         <section>
           <h3 className="text-xs font-semibold text-muted mb-2">ملاحظات</h3>
@@ -856,6 +881,18 @@ function SettingsPanel({ settings, wsId, canEdit, canPerms, onSaved, sampleJob }
         {f.templates[tpl] && canEdit && (
           <button className="text-xs text-brand" onClick={() => { const t = { ...f.templates }; delete t[tpl]; setF({ ...f, templates: t }); }}>↺ رجّع الصيغة المعتمدة الأصلية</button>
         )}
+      </div>
+
+      <div className="card p-4 space-y-2">
+        <p className="text-sm font-semibold">⭐ معايير تقييم المقابلة</p>
+        <p className="text-[11px] text-muted">يعتمدها المدير. تطلع كبطاقة تقييم (1–5) في ملف المتقدم بعد المقابلة، ويستخدمها المساعد في المقارنة.</p>
+        <CriteriaEditor value={f.criteria} onChange={(v) => setF({ ...f, criteria: v })} disabled={!canEdit} />
+      </div>
+
+      <div className="card p-4 space-y-2">
+        <p className="text-sm font-semibold">🤖 المساعد الذكي</p>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!canEdit} checked={f.ai_enabled} onChange={(e) => setF({ ...f, ai_enabled: e.target.checked })} /> مفعّل لهالمساحة</label>
+        <p className="text-[11px] text-muted leading-5">يقرأ ويحلل ويقترح بس — ما يغيّر مراحل ولا يسجّل قرارات. ما يرسل الجوالات ولا الإيميلات ولا الروابط للمزود.</p>
       </div>
 
       <div className="card p-4 space-y-2">
